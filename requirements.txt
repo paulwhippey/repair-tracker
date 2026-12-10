@@ -1,0 +1,2 @@
+# Runtime dependencies. Filled in as the app is built.
+# Prefer Ubuntu apt packages when available. Pin anything from PyPI with hashes
