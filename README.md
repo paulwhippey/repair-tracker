@@ -60,4 +60,8 @@ Not available yet. Install and backup instructions will be added when phase 7 is
 
 ## Licence
 
-Not yet chosen.
+Released under the [MIT Licence](LICENSE). You are free to use, change and share it. It comes with no warranty.
+
+## Project status and support
+
+This is a hobby project, maintained when time allows. There are no support promises. Issues and suggestions are welcome, but replies may be slow. Because the app handles your own business data, back it up and test a restore before relying on it.
