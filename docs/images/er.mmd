@@ -1,0 +1,87 @@
+erDiagram
+  USERS ||--o{ ITEMS : "creates"
+  USERS ||--o{ ACTIVITY : "performs"
+  ITEMS ||--o{ NOTES : "has"
+  ITEMS ||--o{ PHOTOS : "has"
+  ITEMS ||--o{ PARTS_USED : "consumes"
+  COMPONENTS ||--o{ PARTS_USED : "used in"
+  COMPONENTS ||--o{ STOCK_MOVEMENTS : "changes"
+  DOCUMENTS ||--o{ DOC_LINKS : "linked by"
+  ITEMS ||--o{ DOC_LINKS : "references"
+  COMPONENTS ||--o{ DOC_LINKS : "references"
+  USERS {
+    int id PK
+    text username
+    text password_hash
+  }
+  ITEMS {
+    int id PK
+    text name
+    text make
+    text model
+    text fault
+    text status
+    int purchase_pence
+    int fees_pence
+    int sale_pence
+    date acquired_on
+    date sold_on
+  }
+  NOTES {
+    int id PK
+    int item_id FK
+    int user_id FK
+    text body
+    datetime created_at
+  }
+  PHOTOS {
+    int id PK
+    int item_id FK
+    text filename
+  }
+  COMPONENTS {
+    int id PK
+    text part_number
+    text description
+    text package
+    text location
+    int quantity
+    int min_quantity
+    int avg_cost_pence
+  }
+  PARTS_USED {
+    int id PK
+    int item_id FK
+    int component_id FK
+    int qty
+    int unit_cost_pence
+  }
+  STOCK_MOVEMENTS {
+    int id PK
+    int component_id FK
+    int user_id FK
+    int change
+    text reason
+    datetime created_at
+  }
+  DOCUMENTS {
+    int id PK
+    text title
+    text tags
+    text filename
+    text sha256
+  }
+  DOC_LINKS {
+    int id PK
+    int document_id FK
+    int item_id FK
+    int component_id FK
+    int page
+  }
+  ACTIVITY {
+    int id PK
+    int user_id FK
+    text action
+    text target
+    datetime created_at
+  }

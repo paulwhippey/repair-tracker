@@ -1,0 +1,23 @@
+flowchart LR
+  subgraph Home["Home network"]
+    P["Phones<br/>iPhone and Android"]
+    L["Laptop"]
+    subgraph Host["Ubuntu host - powered on as needed"]
+      C["Caddy<br/>HTTPS reverse proxy<br/>later phase"]
+      A["Repair Tracker<br/>Flask app"]
+      D[("SQLite database")]
+      F["Uploads<br/>photos and PDFs"]
+      T["Backup timer<br/>runs after boot"]
+    end
+    U["Encrypted USB stick<br/>LUKS ext4"]
+  end
+  N["Nelko P21<br/>label printer"]
+  P -->|"HTTPS"| C
+  L -->|"HTTPS"| C
+  C --> A
+  A --> D
+  A --> F
+  T -->|"copies"| D
+  T -->|"copies"| F
+  T -->|"mount, copy, unmount"| U
+  P -.->|"label image via Nelko app, Bluetooth"| N

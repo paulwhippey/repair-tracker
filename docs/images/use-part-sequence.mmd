@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant U as User
+  participant A as Flask app
+  participant DB as SQLite
+  U->>A: Add part to repair, component and quantity
+  A->>DB: Begin transaction
+  A->>DB: Check quantity is enough
+  A->>DB: Insert parts_used with unit cost
+  A->>DB: Reduce component quantity
+  A->>DB: Insert stock movement and activity record
+  A->>DB: Commit
+  A-->>U: Updated repair with new profit figure
