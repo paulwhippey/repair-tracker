@@ -4,7 +4,7 @@ A small, self-hosted web app for buying, repairing and selling on electronic ite
 
 > **Status: design stage.** The scope and design are written. No application code exists yet. See [Roadmap](#roadmap).
 
-It is also a learning project, so the design favours clear, readable code over cleverness.
+The design favours clear, readable code over cleverness.
 
 ## What it will do
 
