@@ -65,6 +65,8 @@ The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM
 - The printer is paired with the host once, using the host's Bluetooth tools. The app runs as its own unprivileged user. Pairing needs an administrator, and printing is expected to work without root, as described by the project. Test this on the host.
 - Printing is an optional phase. The rest of the app works without it.
 
+Repo describing this is here: [merlinschumacher GitHub repo](https://github.com/merlinschumacher/nelko-p21-print)
+
 ### Search
 
 SQLite full-text search (FTS5) across item make, model, fault, notes and component part numbers. Documents are searched by title and tags.
