@@ -20,4 +20,5 @@ flowchart LR
   T -->|"copies"| D
   T -->|"copies"| F
   T -->|"mount, copy, unmount"| U
-  P -.->|"label image via Nelko app, Bluetooth"| N
+  A -.->|"Bluetooth RFCOMM, optional"| N
+  P -.->|"label image via Nelko app, fallback"| N

@@ -6,7 +6,7 @@ Version 0.1. Status: draft. See `scope.md` for what is in and out of scope.
 
 ![System context](images/context.png)
 
-Two users reach the app from phones and a laptop on the home network. The app, its database and uploads sit on one Ubuntu host. A timer runs a backup after each boot to an encrypted USB stick. Labels are printed from the phone using Nelko's own app, so the web app never talks to the printer.
+Two users reach the app from phones and a laptop on the home network. The app, its database and uploads sit on one Ubuntu host. A timer runs a backup after each boot to an encrypted USB stick. Labels can be printed from the host over Bluetooth, or saved as an image and printed from the phone using Nelko's own app.
 
 ## 2. Architecture
 
@@ -20,7 +20,8 @@ A single Flask application serves HTML pages. There is no separate API and no Ja
 | Web server | Gunicorn behind systemd | Runs the app, restarts on failure |
 | HTTPS proxy | Caddy with a local CA | Phase 2. Terminates TLS |
 | Backup | Shell script and systemd timer | Boot-time encrypted backup |
-| Labels | Python QR library and Pillow | Makes 14 x 40 mm label images |
+| Labels | Python QR library and Pillow | Makes 96 x 320 pixel images for 14 x 40 mm labels |
+| Printer link | Small Python module over Bluetooth Classic (RFCOMM channel 1) | Sends the label to the Nelko P21 from the host |
 
 ## 3. Data model
 
@@ -52,7 +53,17 @@ All the steps run in one database transaction. If the stock is too low, nothing 
 - Each item and component has a short code, such as `R-0042` or `C-0107`. The QR code holds the full address, for example `https://repairs.home/c/C-0107`.
 - Phase 1: the phone's normal camera reads the QR code and opens the page.
 - Phase 2: with HTTPS, an in-app scan button uses the phone camera. Android Chrome has built-in barcode detection. Safari on iPhone does not, so the app falls back to a JavaScript scanner library.
-- Label image: about 112 x 320 pixels for 14 x 40 mm at an assumed 203 dpi. The QR code is square at label height, with the short code as text beside it. Label size is a setting.
+- Label image: 96 x 320 pixels for a 14 x 40 mm label. The P21 prints at 203 dpi and its print head is only 96 dots (12 mm) wide, so the QR code is at most about 12 mm square, with the short code as small text beside it. Label size is a setting.
+
+### Direct label printing
+
+The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM channel 1): `SIZE`, `GAP`, `DENSITY`, `CLS`, `BITMAP` and `PRINT`. The image is sent as raw 1-bit data, 12 bytes per row for 320 rows, where a 0 bit prints black. The protocol is documented by the community project merlinschumacher/nelko-p21-print. It is not official.
+
+- A small module of our own, roughly 50 lines, implements this. The app does not depend on the project's script.
+- A Print label button on an item or component sends the image to the printer. If the printer is not reachable, the user is offered the image download instead.
+- The printer allows one Bluetooth connection at a time, so the app opens it only for the length of a print and closes it.
+- The printer is paired with the host once, using the host's Bluetooth tools. The app runs as its own unprivileged user. Pairing needs an administrator, and printing is expected to work without root, as described by the project. Test this on the host.
+- Printing is an optional phase. The rest of the app works without it.
 
 ### Search
 
@@ -73,12 +84,14 @@ SQLite full-text search (FTS5) across item make, model, fault, notes and compone
 | Eavesdropping on the network | HTTPS in phase 2. Until then the app is on the home network only |
 | Supply chain | Few dependencies, apt packages where available, hash-pinned PyPI packages, no npm, manual updates |
 | Unpatched system | `unattended-upgrades` for Ubuntu security fixes |
+| Bluetooth printer | The P21 pairs without a PIN, so only a person in physical range could connect to it. The host's Bluetooth is not left discoverable, and the app only sends label print commands |
 | Ransomware or disk failure | Offline encrypted backups with generations, second stick rotated, tested restore |
 
 Residual risk: someone with root access to the host can read everything while it is running. The offline backups are the protection for that case.
 
 ## 6. Deployment
 
+- Hardware: Beelink SER3 mini PC with built-in Bluetooth, to be verified on the host.
 - Folder on the host: `/opt/repair-tracker` for code, `/var/lib/repair-tracker` for the database and uploads.
 - `install.sh` creates the app user, a Python virtual environment, the database, the systemd units, the firewall rules and the backup timer. It asks before changing anything outside the app's folders.
 - `repair-tracker.service` starts the app after the network is up and restarts it on failure.
@@ -116,17 +129,21 @@ Residual risk: someone with root access to the host can read everything while it
 | 5 | Search and CSV export | SQLite full-text search |
 | 6 | QR label images | Image generation |
 | 7 | Install script, systemd, firewall, backup and restore | Linux administration, hardening |
-| 8 | HTTPS with Caddy and in-app scanning | TLS, certificate authorities, browser security rules |
+| 8 | Direct label printing over Bluetooth (optional) | Sockets, binary protocols, hardware integration |
+| 9 | HTTPS with Caddy and in-app scanning | TLS, certificate authorities, browser security rules |
 
-Phases 1 to 7 give a working first version on plain HTTP over the home network. Phase 8 adds the camera scanner.
+Phases 1 to 7 give a working first version on plain HTTP over the home network. Phase 8 adds optional direct label printing. Phase 9 adds the camera scanner.
 
 ## 10. Risks and open items
 
 | Item | Note |
 |---|---|
-| Label size and resolution | 14 x 40 mm at an assumed 203 dpi. Print one test label before a batch |
+| Label size and resolution | The 96 x 320 pixel size and 203 dpi come from a community project, not Nelko. Print one test label before a batch |
 | Ubuntu version | Check on the host before choosing apt package versions |
 | 14 mm label height | A QR code this small needs a short address and a good print. Test scanning from both phones |
 | iPhone trust for a local CA | Needs an extra step to turn on full trust. Document it in the README |
 | USB stick failure | A single stick can fail. Use the second stick and test restores |
 | Stick passphrase | Decide where the recovery passphrase is stored |
+| Unofficial printer protocol | It was reverse engineered and may break if Nelko changes the firmware. Image download stays as the fallback |
+| Single Bluetooth connection | The printer accepts one link at a time. If the phone's Nelko app is connected, the host cannot print |
+| Bluetooth on the host | Check the SER3's adapter works under Ubuntu before building phase 8 |
