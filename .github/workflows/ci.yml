@@ -112,7 +112,7 @@ jobs:
   secrets:
     name: Secrets scan
     # Scans commits in a pull request. Work through all pull requests so every change is checked
-    if: github.event.name == 'pull_request'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
