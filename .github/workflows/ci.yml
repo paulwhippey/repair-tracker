@@ -112,7 +112,7 @@ jobs:
   secrets:
     name: Secrets scan
     # Scans commits in a pull request. Work through all pull requests so every change is checked
-    if: github.event.name == 'pull_request'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -122,9 +122,9 @@ jobs:
           persist-credentials: false
 
       - name: Trufflehog
-        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c909f71 # v3.100.1
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           path: ./
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
-          extra_args: --results=verified.unknown
+          extra_args: --results=verified,unknown
