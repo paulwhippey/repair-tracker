@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Welcome, {{ g.user['username'] }}</h1>
+<p><a class="button" href="{{ url_for('items.new_item') }}">Add an item</a>
+   <a href="{{ url_for('items.list_items') }}">All items</a></p>
+<h2>Items by status</h2>
+<ul class="counts">
+  {% for s in statuses %}
+  <li><a href="{{ url_for('items.list_items', status=s) }}">{{ s|status_label }}</a>: {{ counts[s] }}</li>
+  {% endfor %}
+</ul>
+<h2>Sold items</h2>
+<dl class="details">
+  <dt>Items sold</dt><dd>{{ totals['sold'] }}</dd>
+  <dt>Money in</dt><dd>{{ totals['revenue']|pounds }}</dd>
+  <dt>Costs</dt><dd>{{ totals['cost']|pounds }}</dd>
+  <dt>Profit</dt><dd><strong class="{{ 'gain' if totals['profit'] >= 0 else 'loss' }}">{{ totals['profit']|pounds }}</strong></dd>
+</dl>
+<h2>Stock</h2>
+<p><a href="{{ url_for('stock.list_stock') }}">All stock</a>
+{% if low_stock %} - <a class="low-link" href="{{ url_for('stock.list_stock', low=1) }}">{{ low_stock }} part{{ 's' if low_stock != 1 }} low</a>{% endif %}</p>
+{% endblock %}

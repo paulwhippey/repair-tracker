@@ -1,0 +1,184 @@
+import sqlite3
+
+import pytest
+
+from repair_tracker import items, users
+
+
+@pytest.fixture
+def uid(db):
+    return users.create_user(db, "alice", "correct horse battery")
+
+
+def make_item(db, uid, **overrides):
+    values = {
+        "name": "Marantz 2270",
+        "make": "Marantz",
+        "model": "2270",
+        "fault": "No sound on left channel",
+        "purchase_pence": 5000,
+        "fees_pence": 0,
+        "acquired_on": "2026-12-01",
+    }
+    values.update(overrides)
+    return items.create_item(db, uid, values)
+
+
+def test_item_code_is_padded():
+    assert items.item_code(7) == "R-0007"
+    assert items.item_code(12345) == "R-12345"
+
+
+def test_new_item_starts_as_acquired_and_is_logged(db, uid):
+    item_id = make_item(db, uid)
+    assert items.get_item(db, item_id)["status"] == "acquired"
+    actions = [r["action"] for r in db.execute("SELECT action FROM activity ORDER BY id")]
+    assert actions[-1] == "item_created"
+
+
+def test_valid_move_changes_status_and_writes_a_log_entry(db, uid):
+    item_id = make_item(db, uid)
+    items.change_status(db, uid, item_id, "diagnosing", expected_from="acquired")
+    assert items.get_item(db, item_id)["status"] == "diagnosing"
+    note = items.list_notes(db, item_id)[-1]
+    assert note["kind"] == "status"
+    assert note["body"] == "Status changed from Acquired to Diagnosing."
+    assert note["username"] == "alice"
+
+
+def test_invalid_move_changes_nothing(db, uid):
+    item_id = make_item(db, uid)
+    with pytest.raises(ValueError, match="cannot move from Acquired to Sold"):
+        items.change_status(
+            db, uid, item_id, "sold", expected_from="acquired", sale_pence=100, sold_on="2026-12-02"
+        )
+    assert items.get_item(db, item_id)["status"] == "acquired"
+    assert items.list_notes(db, item_id) == []
+
+
+def test_stale_page_is_refused(db, uid):
+    # Alice and Bob both open the item while it is Acquired. Bob moves it on first.
+    item_id = make_item(db, uid)
+    items.change_status(db, uid, item_id, "diagnosing", expected_from="acquired")
+    with pytest.raises(ValueError, match="Someone else"):
+        items.change_status(db, uid, item_id, "scrapped", expected_from="acquired")
+    assert items.get_item(db, item_id)["status"] == "diagnosing"
+
+
+def walk_to_listed(db, uid, item_id):
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        items.change_status(db, uid, item_id, new, expected_from=current)
+
+
+def test_selling_records_price_and_date(db, uid):
+    item_id = make_item(db, uid)
+    walk_to_listed(db, uid, item_id)
+    items.change_status(
+        db, uid, item_id, "sold", expected_from="listed", sale_pence=12000, sold_on="2026-12-10"
+    )
+    item = items.get_item(db, item_id)
+    assert (item["status"], item["sale_pence"], item["sold_on"]) == ("sold", 12000, "2026-12-10")
+    assert "Sold for £120.00 on 2026-12-10" in items.list_notes(db, item_id)[-1]["body"]
+
+
+def test_selling_needs_price_and_date(db, uid):
+    item_id = make_item(db, uid)
+    walk_to_listed(db, uid, item_id)
+    with pytest.raises(ValueError, match="sale price and date"):
+        items.change_status(db, uid, item_id, "sold", expected_from="listed")
+    assert items.get_item(db, item_id)["status"] == "listed"
+
+
+def test_sale_date_cannot_be_before_acquired_date(db, uid):
+    item_id = make_item(db, uid, acquired_on="2026-12-05")
+    walk_to_listed(db, uid, item_id)
+    with pytest.raises(ValueError, match="before the date acquired"):
+        items.change_status(
+            db, uid, item_id, "sold", expected_from="listed", sale_pence=100, sold_on="2026-12-01"
+        )
+
+
+def test_database_itself_refuses_a_sold_item_without_a_price(db, uid):
+    # Even code that skips the rules above cannot save a half-finished sale.
+    item_id = make_item(db, uid)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE items SET status = 'sold' WHERE id = ?", (item_id,))
+
+
+def test_database_refuses_unknown_status_and_negative_money(db, uid):
+    item_id = make_item(db, uid)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE items SET status = 'lost' WHERE id = ?", (item_id,))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE items SET purchase_pence = -1 WHERE id = ?", (item_id,))
+
+
+def test_notes_are_kept_in_order_with_their_author(db, uid):
+    item_id = make_item(db, uid)
+    items.add_note(db, uid, item_id, "Checked the fuses.")
+    items.add_note(db, uid, item_id, "  Found a dry joint.  ")
+    bodies = [n["body"] for n in items.list_notes(db, item_id)]
+    assert bodies == ["Checked the fuses.", "Found a dry joint."]
+
+
+@pytest.mark.parametrize("body", ["", "   ", "x" * 5001])
+def test_bad_notes_are_refused(db, uid, body):
+    item_id = make_item(db, uid)
+    with pytest.raises(ValueError):
+        items.add_note(db, uid, item_id, body)
+    assert items.list_notes(db, item_id) == []
+
+
+def test_counts_and_filtering(db, uid):
+    first = make_item(db, uid)
+    make_item(db, uid, name="Second")
+    items.change_status(db, uid, first, "diagnosing", expected_from="acquired")
+    counts = items.count_by_status(db)
+    assert counts["acquired"] == 1
+    assert counts["diagnosing"] == 1
+    assert counts["sold"] == 0
+    assert [r["id"] for r in items.list_items(db, "diagnosing")] == [first]
+    assert len(items.list_items(db)) == 2
+
+
+def form(**overrides):
+    data = {
+        "name": "Radio",
+        "make": "Roberts",
+        "model": "R200",
+        "fault": "Dead",
+        "purchase": "10.00",
+        "fees": "0",
+        "acquired_on": "2026-12-01",
+    }
+    data.update(overrides)
+    return data
+
+
+def test_valid_form_is_cleaned():
+    values, errors = items.validate_item_form(form(purchase="£12.50"))
+    assert errors == {}
+    assert values["purchase_pence"] == 1250
+    assert values["fees_pence"] == 0
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field"),
+    [
+        ({"name": "  "}, "name"),
+        ({"name": "x" * 121}, "name"),
+        ({"make": "x" * 81}, "make"),
+        ({"fault": "x" * 2001}, "fault"),
+        ({"purchase": "ten"}, "purchase"),
+        ({"fees": "-1"}, "fees"),
+        ({"acquired_on": "yesterday"}, "acquired_on"),
+        ({"acquired_on": "2026-02-30"}, "acquired_on"),
+    ],
+)
+def test_form_errors_name_the_field(overrides, field):
+    _, errors = items.validate_item_form(form(**overrides))
+    assert field in errors

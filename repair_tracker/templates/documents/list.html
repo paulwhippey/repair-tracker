@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Documents - Repair Tracker{% endblock %}
+{% block content %}
+<h1>Documents</h1>
+<p><a class="button" href="{{ url_for('documents.new_document') }}">Add a PDF</a></p>
+{% if tag %}
+<p>Showing documents tagged <strong>{{ tag }}</strong>. <a href="{{ url_for('documents.list_documents') }}">Show all</a></p>
+{% endif %}
+{% if rows %}
+<table>
+  <thead><tr><th>Title</th><th>Tags</th><th>Size</th><th>Added by</th><th>Links</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+  <tr>
+    <td><a href="{{ url_for('documents.show_document', document_id=row['id']) }}">{{ row['title'] }}</a></td>
+    <td>{% for t in row['tags'].split(',') if t %}<a class="tag" href="{{ url_for('documents.list_documents', tag=t) }}">{{ t }}</a> {% endfor %}</td>
+    <td>{{ (row['size_bytes'] / 1048576)|round(1) }} MB</td>
+    <td>{{ row['username'] }}</td>
+    <td>{{ row['link_count'] }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No documents to show.</p>
+{% endif %}
+{% endblock %}

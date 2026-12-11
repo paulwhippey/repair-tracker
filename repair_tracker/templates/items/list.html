@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Items - Repair Tracker{% endblock %}
+{% block content %}
+<h1>Items</h1>
+<p><a class="button" href="{{ url_for('items.new_item') }}">Add an item</a></p>
+<p class="filters">
+  <a href="{{ url_for('items.list_items') }}"{% if not status_filter %} aria-current="true"{% endif %}>All</a>
+  {% for s in statuses %}
+  <a href="{{ url_for('items.list_items', status=s) }}"{% if status_filter == s %} aria-current="true"{% endif %}>{{ s|status_label }}</a>
+  {% endfor %}
+</p>
+{% if rows %}
+<table>
+  <thead><tr><th>Code</th><th>Item</th><th>Make and model</th><th>Status</th><th>Acquired</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+  <tr>
+    <td><a href="{{ url_for('items.show_item', item_id=row['id']) }}">{{ item_code(row['id']) }}</a></td>
+    <td>{{ row['name'] }}</td>
+    <td>{{ row['make'] }} {{ row['model'] }}</td>
+    <td><span class="badge {{ row['status'] }}">{{ row['status']|status_label }}</span></td>
+    <td>{{ row['acquired_on'] }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No items to show.</p>
+{% endif %}
+{% endblock %}

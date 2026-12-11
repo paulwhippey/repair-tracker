@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} {{ item['name'] }} - Repair Tracker{% endblock %}
+{% block content %}
+<h1>{{ code }}: {{ item['name'] }}
+  <span class="badge {{ item['status'] }}">{{ item['status']|status_label }}</span></h1>
+<p><a href="{{ url_for('items.edit_item', item_id=item['id']) }}">Edit details</a>
+   <a href="{{ url_for('items.list_items') }}">All items</a></p>
+
+<dl class="details">
+  <dt>Make</dt><dd>{{ item['make'] or '-' }}</dd>
+  <dt>Model</dt><dd>{{ item['model'] or '-' }}</dd>
+  <dt>Fault</dt><dd class="text">{{ item['fault'] or '-' }}</dd>
+  <dt>Acquired</dt><dd>{{ item['acquired_on'] }}</dd>
+  <dt>Purchase price</dt><dd>{{ item['purchase_pence']|pounds }}</dd>
+  <dt>Fees</dt><dd>{{ item['fees_pence']|pounds }}</dd>
+  <dt>Parts</dt><dd>{{ money['parts']|pounds }}</dd>
+  <dt>Total cost</dt><dd>{{ money['total_cost']|pounds }}</dd>
+  {% if item['status'] == 'sold' %}
+  <dt>Sold</dt><dd>{{ item['sale_pence']|pounds }} on {{ item['sold_on'] }}</dd>
+  <dt>Profit</dt><dd><strong class="{{ 'gain' if money['profit'] >= 0 else 'loss' }}">{{ money['profit']|pounds }}</strong></dd>
+  {% endif %}
+</dl>
+
+{% if next_statuses %}
+<h2>Change status</h2>
+{% for next in next_statuses %}
+<form class="inline" method="post" action="{{ url_for('items.change_status', item_id=item['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="from_status" value="{{ item['status'] }}">
+  <input type="hidden" name="new_status" value="{{ next }}">
+  {% if next == 'sold' %}
+  <label>Sale price (£) <input name="sale" inputmode="decimal" required></label>
+  <label>Date sold <input name="sold_on" type="date" value="{{ today }}" required></label>
+  {% endif %}
+  <button type="submit">Move to {{ next|status_label }}</button>
+</form>
+{% endfor %}
+{% endif %}
+
+<h2>Parts used</h2>
+{% if parts %}
+<table>
+  <thead><tr><th>Part</th><th>Description</th><th>Quantity</th><th>Cost each</th><th>Cost</th><th>Added by</th><th></th></tr></thead>
+  <tbody>
+  {% for line in parts %}
+  <tr>
+    <td>{{ line['part_number'] }}</td>
+    <td>{{ line['description'] }}</td>
+    <td>{{ line['qty'] }}</td>
+    <td>{{ line['unit_cost_pence']|pounds }}</td>
+    <td>{{ (line['qty'] * line['unit_cost_pence'])|pounds }}</td>
+    <td>{{ line['username'] }}</td>
+    <td>{% if parts_editable %}
+      <form class="inline" method="post" action="{{ url_for('items.remove_part', item_id=item['id'], line_id=line['id']) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Remove</button>
+      </form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No parts used yet.</p>
+{% endif %}
+{% if parts_editable %}
+<form class="inline" method="post" action="{{ url_for('items.add_part', item_id=item['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Component
+    <select name="component_id" required>
+      <option value="">Choose...</option>
+      {% for c in available %}
+      <option value="{{ c['id'] }}">{{ component_code(c['id']) }} {{ c['part_number'] }}{% if c['description'] %} - {{ c['description'] }}{% endif %} ({{ c['quantity'] }} in stock)</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Quantity <input name="quantity" inputmode="numeric" value="1" size="4" required></label>
+  <button type="submit">Use part</button>
+</form>
+{% else %}
+<p><small>Parts cannot be changed on a sold or scrapped item.</small></p>
+{% endif %}
+
+{% with links=doc_links, action=url_for('documents.link_to_item', item_id=item['id']) %}{% include 'documents/_links.html' %}{% endwith %}
+
+<h2>Photos</h2>
+{% if photos %}
+<ul class="photos">
+  {% for photo in photos %}
+  <li><a href="{{ url_for('items.show_photo', photo_id=photo['id']) }}">
+    <img src="{{ url_for('items.show_photo', photo_id=photo['id']) }}" alt="Photo {{ loop.index }} of {{ code }}"></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('items.upload_photos', item_id=item['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Add photos (JPEG, PNG or WebP, up to 10 MB each)
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" multiple>
+  </label>
+  <button type="submit">Upload</button>
+</form>
+
+<h2>Repair log</h2>
+<form method="post" action="{{ url_for('items.add_note', item_id=item['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Add a note
+    <textarea name="body" rows="4" required></textarea>
+  </label>
+  <button type="submit">Add note</button>
+</form>
+<ol class="log">
+  {% for note in notes|reverse %}
+  <li class="{{ note['kind'] }}">
+    <div class="meta">{{ note['created_at']|local_time }} - {{ note['username'] }}</div>
+    <div class="text">{{ note['body'] }}</div>
+    {% if note['document_id'] %}
+    <div><a href="{{ url_for('documents.document_file', document_id=note['document_id']) }}{% if note['page'] %}#page={{ note['page'] }}{% endif %}">Open {{ note['document_title'] }}{% if note['page'] %} at page {{ note['page'] }}{% endif %}</a></div>
+    {% endif %}
+  </li>
+  {% else %}
+  <li>No notes yet.</li>
+  {% endfor %}
+</ol>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Stock - Repair Tracker{% endblock %}
+{% block content %}
+<h1>Stock</h1>
+<p><a class="button" href="{{ url_for('stock.new_component') }}">Add a component</a></p>
+<p class="filters">
+  <a href="{{ url_for('stock.list_stock') }}"{% if not low_only %} aria-current="true"{% endif %}>All</a>
+  <a href="{{ url_for('stock.list_stock', low=1) }}"{% if low_only %} aria-current="true"{% endif %}>Low stock</a>
+</p>
+{% if rows %}
+<table>
+  <thead><tr><th>Code</th><th>Part number</th><th>Description</th><th>Package</th><th>Location</th>
+    <th>In stock</th><th>Reorder at</th><th>Average cost</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+  <tr{% if row['min_quantity'] > 0 and row['quantity'] <= row['min_quantity'] %} class="low"{% endif %}>
+    <td><a href="{{ url_for('stock.show_component', component_id=row['id']) }}">{{ component_code(row['id']) }}</a></td>
+    <td>{{ row['part_number'] }}</td>
+    <td>{{ row['description'] }}</td>
+    <td>{{ row['package'] }}</td>
+    <td>{{ row['location'] }}</td>
+    <td>{{ row['quantity'] }}</td>
+    <td>{{ row['min_quantity'] or '-' }}</td>
+    <td>{{ row['avg_cost_pence']|pounds }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>{{ 'Nothing is low on stock.' if low_only else 'No components yet.' }}</p>
+{% endif %}
+{% endblock %}

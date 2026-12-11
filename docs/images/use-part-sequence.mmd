@@ -3,10 +3,16 @@ sequenceDiagram
   participant A as Flask app
   participant DB as SQLite
   U->>A: Add part to repair, component and quantity
-  A->>DB: Begin transaction
-  A->>DB: Check quantity is enough
-  A->>DB: Insert parts_used with unit cost
-  A->>DB: Reduce component quantity
-  A->>DB: Insert stock movement and activity record
-  A->>DB: Commit
-  A-->>U: Updated repair with new profit figure
+  A->>DB: BEGIN IMMEDIATE, takes the write lock
+  A->>DB: Check the item is not sold or scrapped
+  A->>DB: Take stock only if enough is held
+  alt Not enough stock
+    A->>DB: Roll back, nothing changes
+    A-->>U: Not enough stock, only N left
+  else Enough stock
+    A->>DB: Insert parts_used with the cost copied from the component
+    A->>DB: Insert stock movement and repair log entry
+    A->>DB: Insert activity record
+    A->>DB: COMMIT
+    A-->>U: Updated repair with new cost
+  end

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ document['title'] }} - Repair Tracker{% endblock %}
+{% block content %}
+<h1>{{ document['title'] }}</h1>
+<p><a class="button" href="{{ url_for('documents.document_file', document_id=document['id']) }}">Open PDF</a>
+   <a href="{{ url_for('documents.document_file', document_id=document['id'], download=1) }}">Download</a>
+   <a href="{{ url_for('documents.edit_document', document_id=document['id']) }}">Edit details</a>
+   <a href="{{ url_for('documents.list_documents') }}">All documents</a></p>
+<dl class="details">
+  <dt>Tags</dt><dd>{% for t in document['tags'].split(',') if t %}<a class="tag" href="{{ url_for('documents.list_documents', tag=t) }}">{{ t }}</a> {% else %}-{% endfor %}</dd>
+  <dt>Size</dt><dd>{{ (document['size_bytes'] / 1048576)|round(1) }} MB</dd>
+  <dt>Added by</dt><dd>{{ document['username'] }}, {{ document['created_at']|local_time }}</dd>
+</dl>
+<h2>Linked from</h2>
+{% if links %}
+<ul>
+  {% for link in links %}
+  <li>
+    {% if link['item_id'] %}
+    <a href="{{ url_for('items.show_item', item_id=link['item_id']) }}">{{ item_code(link['item_id']) }} {{ link['item_name'] }}</a>
+    {% else %}
+    <a href="{{ url_for('stock.show_component', component_id=link['component_id']) }}">{{ component_code(link['component_id']) }} {{ link['part_number'] }}</a>
+    {% endif %}
+    {% if link['page'] %}- page {{ link['page'] }}{% endif %}
+    {% if link['note'] %}- {{ link['note'] }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>Not linked to anything yet. Open an item or a component to link it.</p>
+{% endif %}
+{% endblock %}
