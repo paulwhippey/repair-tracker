@@ -15,6 +15,10 @@
       <a href="{{ url_for('stock.list_stock') }}">Stock</a>
       <a href="{{ url_for('documents.list_documents') }}">Documents</a>
     </nav>
+    <form class="search" method="get" action="{{ url_for('search.search_page') }}" role="search">
+      <input name="q" type="search" placeholder="Search" aria-label="Search" maxlength="100" size="16">
+      <button type="submit">Search</button>
+    </form>
     <form class="signout" method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <span>{{ g.user['username'] }}</span>
@@ -22,6 +26,9 @@
     </form>
     {% endif %}
   </header>
+  {% if g.user and backup_warning %}
+  <p class="flash error banner" role="alert">{{ backup_warning }}</p>
+  {% endif %}
   <main>
     {% for category, message in get_flashed_messages(with_categories=true) %}
     <p class="flash {{ category }}" role="alert">{{ message }}</p>

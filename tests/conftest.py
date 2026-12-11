@@ -8,6 +8,20 @@ from repair_tracker.db import connect
 PASSWORD = "correct horse battery"
 
 
+@pytest.fixture(autouse=True)
+def _ignore_the_hosts_settings(monkeypatch):
+    """The app reads some settings from the environment. A test must not depend on whatever
+    happens to be set where it is run, such as on the host itself."""
+    for name in (
+        "REPAIR_TRACKER_INSTANCE",
+        "REPAIR_TRACKER_BASE_URL",
+        "REPAIR_TRACKER_HTTPS",
+        "REPAIR_TRACKER_SECRET_KEY",
+        "REPAIR_TRACKER_BACKUP_CONF",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def app(tmp_path):
     # A file in a temporary folder, not ":memory:". Each web request opens its own database

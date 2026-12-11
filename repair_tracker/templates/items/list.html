@@ -2,7 +2,8 @@
 {% block title %}Items - Repair Tracker{% endblock %}
 {% block content %}
 <h1>Items</h1>
-<p><a class="button" href="{{ url_for('items.new_item') }}">Add an item</a></p>
+<p><a class="button" href="{{ url_for('items.new_item') }}">Add an item</a>
+   <a href="{{ url_for('search.export_items') }}">Download as CSV</a></p>
 <p class="filters">
   <a href="{{ url_for('items.list_items') }}"{% if not status_filter %} aria-current="true"{% endif %}>All</a>
   {% for s in statuses %}

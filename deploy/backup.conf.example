@@ -1,0 +1,16 @@
+# Settings for backups to the encrypted USB stick. This file is read by the shell scripts as
+# root, so it must be owned by root and not writable by anyone else.
+
+# The stick, found by the label given when it was prepared. See docs/install.md.
+BACKUP_DEVICE=/dev/disk/by-label/rt-backup
+
+# The file that unlocks the stick without typing a passphrase. Keep it readable by root only.
+BACKUP_KEYFILE=/etc/repair-tracker/backup.key
+
+# The name the unlocked stick is given while a backup runs, and where it is mounted.
+BACKUP_MAPPER=repair-tracker-backup
+BACKUP_MOUNT=/mnt/repair-tracker-backup
+
+# How many backups to keep, and how long to wait before making another.
+KEEP_GENERATIONS=10
+MIN_INTERVAL_HOURS=6

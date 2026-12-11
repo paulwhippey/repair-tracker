@@ -1,0 +1,48 @@
+[Unit]
+Description=Repair Tracker web app
+Documentation=https://github.com/
+After=network-online.target
+Wants=network-online.target
+# If it keeps failing, stop trying after 5 failures in 5 minutes.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=repairtracker
+Group=repairtracker
+WorkingDirectory=/opt/repair-tracker/app
+EnvironmentFile=/etc/repair-tracker/repair-tracker.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+# --preload starts the app once, runs any database changes, and only then starts the workers.
+ExecStart=/usr/bin/gunicorn --preload --workers 2 --bind ${REPAIR_TRACKER_BIND} --timeout 60 --access-logfile - wsgi:app
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# systemd creates /var/lib/repair-tracker for this user, and it is the only place the app can write.
+StateDirectory=repair-tracker
+StateDirectoryMode=0750
+UMask=0027
+
+# Lock the app in a small box, so that a flaw in it cannot be used to harm the rest of the host.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# The app only needs network and local sockets. Printing to the label printer over Bluetooth
+# (phase 8) will also need AF_BLUETOOTH here.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

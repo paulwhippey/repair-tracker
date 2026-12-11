@@ -2,7 +2,7 @@
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from . import auth, documents, stock
+from . import auth, documents, stock, views_labels
 from .db import get_db
 from .money import parse_pounds
 
@@ -64,6 +64,7 @@ def show_component(component_id: int):
         doc_links=documents.links_for_component(get_db(), component_id),
         library=documents.list_documents(get_db()),
         reasons=stock.REASON_LABELS,
+        label=views_labels.panel("component", component_id, stock.component_code(component_id)),
     )
 
 

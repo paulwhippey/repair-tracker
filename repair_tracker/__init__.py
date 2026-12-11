@@ -1,6 +1,7 @@
 """Repair Tracker: track repairs, a repair log and component stock."""
 
 import os
+import re
 import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -20,6 +21,8 @@ from . import (
     stock,
     views_documents,
     views_items,
+    views_labels,
+    views_search,
     views_stock,
 )
 
@@ -42,6 +45,13 @@ def _load_secret_key(instance_path: str) -> str:
 
 
 def create_app(test_config: dict | None = None, instance_path: str | None = None) -> Flask:
+    # Imported here, not at the top, because backup.py is also run as a program on its own
+    # (python3 -m repair_tracker.backup). If the package imported it first, Python would warn.
+    from . import backup
+
+    # On the host, REPAIR_TRACKER_INSTANCE points at /var/lib/repair-tracker, so that the web
+    # server and the command line tools both find the data without being told.
+    instance_path = instance_path or os.environ.get("REPAIR_TRACKER_INSTANCE") or None
     app = Flask(__name__, instance_path=instance_path, instance_relative_config=True)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 
@@ -55,6 +65,16 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         UPLOAD_DIR=os.path.join(app.instance_path, "uploads"),
         MAX_CONTENT_LENGTH=60 * 1024 * 1024,  # a 50 MB PDF or five 10 MB photos, plus the form
         TIMEZONE="Europe/London",
+        # The address phones use to reach the app, put into every QR code. Leave it unset to use
+        # whatever address the browser is using.
+        LABEL_BASE_URL=os.environ.get("REPAIR_TRACKER_BASE_URL", "").rstrip("/"),
+        # The P21 prints 203 dots to the inch: 320 dots is 40 mm and 96 dots is 12 mm.
+        LABEL_LENGTH_DOTS=320,
+        LABEL_HEIGHT_DOTS=96,
+        # The backup script writes how the last backup went to this file. A failed backup, or
+        # none for this many days, shows a warning on every page.
+        BACKUP_STATUS_FILE=os.path.join(app.instance_path, backup.STATUS_NAME),
+        BACKUP_STALE_DAYS=30,
     )
     if test_config:
         app.config.update(test_config)
@@ -62,6 +82,12 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     if not app.config.get("SECRET_KEY"):
         app.config["SECRET_KEY"] = _load_secret_key(app.instance_path)
 
+    base = app.config["LABEL_BASE_URL"]
+    if base and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", base):
+        raise RuntimeError(
+            "REPAIR_TRACKER_BASE_URL must look like http://nuc.local:5000, "
+            "with no path and no spaces."
+        )
     db.migrate(app.config["DATABASE"])
     app.teardown_appcontext(db.close_db)
     csrf.init_app(app)
@@ -71,6 +97,8 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     app.register_blueprint(views_items.bp)
     app.register_blueprint(views_stock.bp)
     app.register_blueprint(views_documents.bp)
+    app.register_blueprint(views_search.bp)
+    app.register_blueprint(views_labels.bp)
 
     zone = ZoneInfo(app.config["TIMEZONE"])
 
@@ -78,6 +106,14 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         """Show a stored UTC time in the local time zone, such as '11 Dec 2026, 12:07'."""
         moment = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(zone)
         return moment.strftime("%d %b %Y, %H:%M")
+
+    @app.context_processor
+    def backup_warning():
+        return {
+            "backup_warning": backup.banner_message(
+                app.config["BACKUP_STATUS_FILE"], app.config["BACKUP_STALE_DAYS"]
+            )
+        }
 
     app.jinja_env.filters["pounds"] = money.format_pence
     app.jinja_env.filters["local_time"] = local_time

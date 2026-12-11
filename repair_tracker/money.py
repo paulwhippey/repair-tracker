@@ -25,5 +25,6 @@ def format_pence(pence: int) -> str:
 
 
 def pence_to_input(pence: int) -> str:
-    """Plain 12.50 text for a form field."""
-    return f"{pence // 100}.{pence % 100:02d}"
+    """Plain 12.50 text, with no currency sign, for a form field or a spreadsheet."""
+    pounds, rest = divmod(abs(pence), 100)
+    return f"{'-' if pence < 0 else ''}{pounds}.{rest:02d}"

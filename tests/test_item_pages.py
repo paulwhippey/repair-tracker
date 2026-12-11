@@ -43,7 +43,7 @@ def _routes(app, method):
     for rule in app.url_map.iter_rules():
         if rule.endpoint in {"static", "auth.login"} or method not in rule.methods:
             continue
-        yield re.sub(r"<int:\w+>", "1", rule.rule)
+        yield re.sub(r"<(?:\w+:)?\w+>", "1", rule.rule)
 
 
 def test_every_page_needs_a_login(app, client):

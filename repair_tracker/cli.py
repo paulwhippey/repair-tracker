@@ -6,7 +6,7 @@ import click
 from flask import Flask
 from flask.cli import with_appcontext
 
-from . import stock, users
+from . import search, stock, users
 from .db import get_db
 
 
@@ -47,6 +47,15 @@ def check_stock_command() -> None:
     click.echo("Stock figures are consistent.")
 
 
+@click.command("reindex-search")
+@with_appcontext
+def reindex_search_command() -> None:
+    """Rebuild the search tables from the real data. Use it if search ever seems out of step."""
+    search.rebuild_index(get_db())
+    click.echo("Search index rebuilt.")
+
+
 def init_app(app: Flask) -> None:
     app.cli.add_command(create_user_command)
     app.cli.add_command(check_stock_command)
+    app.cli.add_command(reindex_search_command)

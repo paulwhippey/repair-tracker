@@ -15,7 +15,7 @@ from flask import (
     url_for,
 )
 
-from . import auth, documents, images, items, profit, status, stock
+from . import auth, documents, images, items, profit, status, stock, views_labels
 from .db import get_db
 from .money import parse_pounds, pence_to_input
 
@@ -112,6 +112,7 @@ def show_item(item_id: int):
         money=profit.summary(db, item),
         parts_editable=item["status"] in stock.PARTS_EDITABLE,
         available=[c for c in stock.list_components(db) if c["quantity"] > 0],
+        label=views_labels.panel("item", item_id, items.item_code(item_id)),
     )
 
 

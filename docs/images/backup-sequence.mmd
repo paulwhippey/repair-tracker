@@ -1,18 +1,21 @@
 sequenceDiagram
-  participant S as systemd timer
-  participant B as backup script
+  participant T as systemd timer
+  participant B as backup.sh as root
+  participant K as Python backup tool as app user
   participant DB as SQLite database
-  participant U as USB stick
-  S->>B: Start a few minutes after boot
-  B->>U: Look for stick by label
-  alt Stick not found
-    B->>B: Write warning flag for the app banner
-  else Stick found
-    B->>U: Unlock with root-only key file and mount
-    B->>DB: Run SQLite backup command for a consistent copy
-    B->>U: Copy database, uploads and checksums
-    B->>U: Verify checksums
-    B->>U: Delete generations older than the last 10
-    B->>U: Unmount and lock
-    B->>B: Clear warning flag and log success
+  participant U as Encrypted USB stick
+  T->>B: Start 5 minutes after boot, then daily
+  B->>B: Take a lock so only one backup runs
+  alt Stick not plugged in
+    B->>K: Record the failure for the warning banner
+  else Stick present
+    B->>U: Unlock with the key file and mount noexec
+    B->>U: Hand the backup folder to the app user
+    B->>K: Run the backup
+    K->>DB: SQLite backup copy, then integrity check
+    K->>U: Copy new photos and PDFs, checking each hash
+    K->>U: Build the backup in a temp folder, then rename it
+    K->>U: Delete backups beyond the newest 10
+    K->>K: Write the status file the app reads
+    B->>U: Unmount and lock again, even after an error
   end

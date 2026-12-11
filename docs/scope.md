@@ -17,12 +17,13 @@ Two people, each with their own login. Every change records who made it and when
 3. Repair log. Notes and photos per item, searchable by make, model, fault or component.
 4. Stock control. Components with part number, description, package, location, quantity, minimum level and average cost. Using a part on a repair deducts it from stock. A low-stock list shows what to reorder.
 5. PDF library. Schematics and datasheets uploaded once (up to 50 MB each), given a title and tags, and opened in the browser's built-in viewer. Repairs and components link to a document, with an optional page number. Linking a document to a repair adds an entry to its repair log.
-6. Labels. QR labels for stock bins and items, sized 14 x 40 mm for the Nelko P21. The app produces a 96 x 320 pixel image that can be downloaded and printed from the Nelko app. A later step adds a Print label button that sends the label to the P21 over Bluetooth from the host.
-7. Scanning. The phone's normal camera app reads QR codes from the first version. In-app camera scanning on iPhone and Android follows once HTTPS is in place.
-8. Start on boot. The app starts automatically and restarts if it fails.
-9. Backups. An automatic backup shortly after each boot to an encrypted USB stick, with generations, a restore script and a warning when the stick is missing.
-10. Security hardening appropriate to a home network.
-11. CSV export of items, components and stock movements.
+6. Labels. QR labels for items and stock bins, sized 14 x 40 mm for the Nelko P21. Each shows a QR code, the Item ID or part number in large type, the code, and the make and model or the location. The app produces the image as it reads (320 x 96 pixels) and turned a quarter turn either way (96 x 320 pixels), to download and print from the Nelko app. A later step adds a Print label button that sends the label to the P21 over Bluetooth from the host.
+7. Scanning. The phone's normal camera app reads the QR codes, which open the item or component. The address in the code comes from a base URL setting. In-app camera scanning on iPhone and Android follows once HTTPS is in place.
+8. Start on boot. The app starts automatically after boot and restarts if it fails, from a systemd service in a sandbox. An install script sets this up on Ubuntu 24.04 and can be run again to upgrade.
+9. Backups. An automatic backup shortly after each boot (and daily while the host stays on) to an encrypted USB stick, with the newest 10 kept, checksums on everything, a restore script that checks the backup before changing anything, a way to test a restore without touching live data, and a warning at the top of every page when the stick is missing or a backup fails.
+10. Security hardening appropriate to a home network: a firewall, key-only SSH where a key exists, the app confined to its own user and folder, and automatic security updates.
+11. Search from a box on every page, across Item IDs, makes, models, serial numbers, faults, seal details, repair logs, part numbers, component details and document titles and tags. Words can be part of a word. Results are grouped and highlighted.
+12. CSV export of items, components and stock movements, for spreadsheets.
 
 ## Out of scope for the first version
 

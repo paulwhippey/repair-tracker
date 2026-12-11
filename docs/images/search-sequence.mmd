@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant U as User
+  participant A as Flask app
+  participant S as FTS5 search tables
+  participant DB as Real tables
+  Note over DB,S: Triggers copy every change into the search tables
+  U->>A: Type marantz dry joint in the search box
+  A->>A: Cut into letters and digits, quote each word, match word starts
+  A->>S: Search items, components and documents
+  S-->>A: Matching rows, best first, with highlighted snippets
+  A->>DB: Load the item, component and document rows
+  A->>A: Escape each snippet and add only the mark tags
+  A-->>U: Results grouped as items, components and documents

@@ -20,7 +20,7 @@ A single Flask application serves HTML pages. There is no separate API and no Ja
 | Web server | Gunicorn behind systemd | Runs the app, restarts on failure |
 | HTTPS proxy | Caddy with a local CA | Phase 2. Terminates TLS |
 | Backup | Shell script and systemd timer | Boot-time encrypted backup |
-| Labels | Python QR library and Pillow | Makes 96 x 320 pixel images for 14 x 40 mm labels |
+| Labels | `segno` for the QR code and Pillow for the drawing | Makes the label images. Both are on Ubuntu 24.04 as `python3-segno` and `python3-pil`. `segno` has no dependencies of its own |
 | Printer link | Small Python module over Bluetooth Classic (RFCOMM channel 1) | Sends the label to the Nelko P21 from the host |
 
 ## 3. Data model
@@ -70,10 +70,14 @@ All the steps run in one database transaction that takes the write lock first (`
 
 ### Labels and scanning
 
-- Each item and component has a short code, such as `R-0042` or `C-0107`. The QR code holds the full address, for example `https://repairs.home/c/C-0107`.
-- Phase 1: the phone's normal camera reads the QR code and opens the page.
-- Phase 2: with HTTPS, an in-app scan button uses the phone camera. Android Chrome has built-in barcode detection. Safari on iPhone does not, so the app falls back to a JavaScript scanner library.
-- Label image: 96 x 320 pixels for a 14 x 40 mm label. The P21 prints at 203 dpi and its print head is only 96 dots (12 mm) wide, so the QR code is at most about 12 mm square, with the short code as small text beside it. Label size is a setting.
+- Each item and component has a short code, such as `R-0042` or `C-0107`. The QR code holds a short web address, `{base address}/go/R-0042`. The `/go/` page looks the code up and redirects to the item or component. It also accepts the 12 digit Item ID, so `/go/202612010001` opens that item.
+- The base address is the `REPAIR_TRACKER_BASE_URL` setting, for example `http://nuc.local:5000`, and later `https://repairs.home`. If it is not set, the address the browser is using is taken, which is wrong when the app is reached through an SSH tunnel as `localhost`. The setting is checked at start-up: it must be `http` or `https`, a host name and an optional port, with no path.
+- Phase 6: the phone's normal camera reads the QR code and opens the page. A phone that is not signed in goes to the sign-in page and then on to the item.
+- Phase 9: with HTTPS, an in-app scan button uses the phone camera. Android Chrome has built-in barcode detection. Safari on iPhone does not, so the app falls back to a JavaScript scanner library.
+- The label is drawn the way it reads on the item, 320 dots wide and 96 high, which is 40 x 12 mm at the P21's 203 dpi, inside a 14 x 40 mm label. It is pure black and white, because the printer has no grey, and the PNG records 203 dpi. The QR code is on the left. To its right are the Item ID in large type, the `R-` code, and the make and model. Components show the part number, the `C-` code, and the location, or the description if there is no location. Text is shrunk to fit and then cut short with "...".
+- The same label can be turned a quarter turn, clockwise or anticlockwise, to 96 wide and 320 high, which is the shape the printer is sent. Which turn the Nelko app or the printer wants is not known, so both are offered and a test label will show which is right.
+- The QR code is made at the lowest error correction, which gives the smallest code. A typical address gives a 25 square code at 3 dots a square, about 0.37 mm. A longer base address makes a bigger code with smaller squares. Below 3 dots a square the app refuses and says so, since the printed code would not scan reliably. The quiet border round the code is 2 squares, not the 4 the standard asks for, to save room, and it scans fine in practice.
+- A real QR decoder (macOS's Vision framework) read back every label the running app produced, flat and turned both ways. The automated tests cannot do this on every machine, so they check that every dot of every square is where the code says.
 
 ### Direct label printing
 
@@ -87,49 +91,74 @@ The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM
 
 ### Search
 
-SQLite full-text search (FTS5) across item make, model, fault, notes and component part numbers. Documents are searched by title and tags.
+![Search](images/search-sequence.png)
+
+- Search uses SQLite's built-in FTS5 full-text search, so it needs no extra software. The app stops at start-up with a clear message if the Python in use has an SQLite built without FTS5. Ubuntu's own `python3` includes it.
+- There is one search table for each of items, components and documents. An item's table holds its Item ID, make, model, serial number, fault and seal details, and also its whole repair log joined into one column. A search such as "marantz dry joint" can therefore match the make and a log entry together. Automatic log entries are included, so searching for a part number finds the repairs that used it. Component tables hold part number, description, package and location. Document tables hold the title and tags.
+- Triggers on the real tables keep the search tables in step, so nothing in the app code has to remember to update them. Dropping and rebuilding a table drops its triggers, so any migration that rebuilds one of those tables must create them again. `flask --app repair_tracker reindex-search` rebuilds the search tables from the real data, and a test checks that the trigger-maintained index equals one built from scratch.
+- What a person types is never given to the search engine as it stands, because its query language has operators that cause errors, and a stray quote would break the query. The text is cut into letters and digits, each word is quoted, and each is matched as the start of a word. So "2026" finds 202612010001 and "sn-123" finds SN-12345. Every word must match. Queries are limited to 100 characters and 8 words, and 50 results are shown for each kind.
+- Results are ranked best first, with a match in the Item ID or serial number counting for more than one in the log. Matched words are highlighted. The snippet text is escaped piece by piece, so only the fixed highlight tags are markup and nothing typed into a note can become a tag.
+- The text inside a PDF is not searched, only its title and tags.
+
+### CSV export
+
+- Three downloads: items, components and stock movements. Items include the costs and the profit, worked out by the same function the item page uses, and a test checks that the two agree.
+- Money is plain numbers in pounds with no currency sign, so a spreadsheet can add them up. Times are UTC, as stored. The file starts with a byte order mark so that Excel reads it as UTF-8 and does not garble £ signs or accents.
+- A spreadsheet treats a cell starting with `=`, `+`, `-` or `@` as a formula, so text from a field could run when the file is opened. Free text that starts with one of those gets a leading apostrophe. Numbers are left alone, so a stock change of -3 stays a number.
 
 ## 5. Security design
 
 | Threat | Control |
 |---|---|
-| Visitor on wifi reaches the host | Guest wifi on the router. Host firewall allows the app port only from the home network |
+| Visitor on wifi reaches the host | Guest wifi on the router. Host firewall (`ufw`) allows the app port only from the home network and SSH only from one address |
 | Password guessing | Salted scrypt hashes, an account locks for 15 minutes after 5 failed logins, an unknown username gets the same message and timing as a wrong password, 8-hour session |
 | Forged requests | CSRF token on every POST, checked for all routes by one test, and a session cookie marked HttpOnly and SameSite=Lax |
 | A page left without a login check | The items, stock and documents pages check for a login in one place, and a test visits every route to confirm it |
 | Malicious upload | Allow only JPEG, PNG, WebP and PDF, check the file header, size limits, store outside the web root under a hash name, serve only to signed-in users with a safe content type and `nosniff` |
 | SQL injection | Parameterised queries only |
 | Script injection | Jinja auto-escaping, a strict content security policy |
-| App compromise | Own unprivileged user, no shell, systemd sandboxing (`NoNewPrivileges`, `ProtectSystem=strict`, limited write paths) |
-| SSH attack | Key-only SSH, root login off, allowed only from the user's computer |
+| App compromise | Own unprivileged user, no shell, read-only code owned by root, systemd sandbox (`NoNewPrivileges`, `ProtectSystem=strict`, no capabilities, limited sockets), and one writable folder |
+| SSH attack | Key-only SSH, root login off, allowed only from the user's computer. The installer will not lock the person installing out |
 | Eavesdropping on the network | HTTPS in phase 9. Until then the app is on the home network only |
 | Supply chain | Few dependencies, apt packages where available, hash-pinned PyPI packages, no npm, manual updates |
 | Unpatched system | `unattended-upgrades` for Ubuntu security fixes |
 | Bluetooth printer | The P21 pairs without a PIN, so only a person in physical range could connect to it. The host's Bluetooth is not left discoverable, and the app only sends label print commands |
-| Ransomware or disk failure | Offline encrypted backups with generations, second stick rotated, tested restore |
+| Ransomware or disk failure | Offline encrypted backups with generations, checksums, a stick that is mounted only while a backup runs, second stick rotated, a restore that checks everything first and a way to test it without touching live data |
+| A tampered backup stick | Restore verifies every checksum, and treats the manifest as untrusted input |
 
 Residual risk: someone with root access to the host can read everything while it is running. The offline backups are the protection for that case.
 
 ## 6. Deployment
 
+![Deployment](images/deployment.png)
+
+The step-by-step guide is [install.md](install.md). The design decisions are:
+
 - Hardware: Intel NUC5i3RYK with 8 GB RAM and a 111.8 GB SSD. Ubuntu 24.04.5 LTS, Python 3.12.3. Built-in Bluetooth is visible to `bluetoothctl`. The CMOS battery has been replaced.
-- Folder on the host: `/opt/repair-tracker` for code, `/var/lib/repair-tracker` for the database and uploads.
-- `install.sh` creates the app user, a Python virtual environment, the database, the systemd units, the firewall rules and the backup timer. It asks before changing anything outside the app's folders.
-- `repair-tracker.service` starts the app after the network is up and restarts it on failure.
-- Updating means copying the new version over and restarting the service. The database migrates itself from numbered SQL files.
+- The app runs from Ubuntu's own packages: `python3-flask` 3.0.2, `python3-pil` 10.2, `python3-segno` 1.6.1 and `gunicorn` 20.1. They get security fixes through `unattended-upgrades`, so nothing from PyPI or npm has to be watched. The whole test suite is also run against exactly those versions of Flask, Werkzeug, Jinja2, click, itsdangerous, MarkupSafe, blinker and segno. Pillow is the exception, because 10.2 has no build for the development machine's Python, so Pillow 10.2 itself is checked only by running the tests on the host.
+- Code is in `/opt/repair-tracker/app`, owned by root and read-only to the app. Data is in `/var/lib/repair-tracker`, created by systemd (`StateDirectory`) for the app's user and the only place the app can write. Settings are in `/etc/repair-tracker`.
+- The app runs as `repairtracker`, a system user with no password, shell or home folder, under gunicorn with 2 workers. systemd restarts it if it fails, and stops trying after 5 failures in 5 minutes. The unit applies `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, kernel and control group protection, `RestrictAddressFamilies` limited to ordinary and local sockets, no capabilities and `UMask=0027`. A system call filter was left out, because it is the kind of setting that can break a program in ways that are hard to see until it is tried on the real host, and could be added later. Bluetooth printing in phase 8 will need `AF_BLUETOOTH` added.
+- gunicorn is started with `--preload`, so the app, and therefore any database migration, runs once before the workers are created. A file lock in `db.migrate` also makes sure that two processes starting at the same time cannot both run a migration, because without it all but one would crash.
+- The installer is `deploy/install.sh`. It can be run again to upgrade. It never overwrites settings, copies the database before an upgrade (the last three copies are kept), and has a `--dry-run` mode that prints every command and changes nothing. The firewall and SSH steps need explicit addresses, so it never guesses. Before the firewall is switched on it checks every open SSH session, and refuses if any of them would be cut off. The SSH rule is added before the firewall is enabled. Turning off SSH passwords is offered only when the login has a key to fall back on, and is checked with `sshd -t` and undone if that fails.
+- The firewall is `ufw`: deny incoming, allow outgoing, SSH from one address and the app port from the home network.
 - The host is powered on and off often. SQLite WAL mode and a clean service shutdown protect the data. A UPS is the only complete protection against sudden power loss.
 
 ## 7. Backup and restore
 
 ![Backup flow](images/backup-sequence.png)
 
-- A systemd timer runs the backup a few minutes after boot, with `Persistent=true` so a missed run is not lost.
-- The stick is found by its filesystem label and unlocked with a root-only key file. It is mounted only for the length of the backup.
-- The database copy uses SQLite's backup command, not a plain file copy, so the copy is consistent while the app is running.
-- Photos and PDFs are copied with checksums. Each backup is a dated generation, and the last 10 are kept.
-- When the stick is missing or a backup fails, a flag file makes the app show a warning banner on every page.
-- `restore.sh` rebuilds the database and files from a chosen generation onto a fresh host.
-- A recovery passphrase for the stick is stored away from the host. A second stick is kept unplugged and swapped monthly, which is the real protection against an attacker who gets root while the first is mounted.
+- A systemd timer runs the backup 5 minutes after every start (`OnBootSec`) and then daily while the host stays on (`OnUnitActiveSec`). A monotonic timer is used because a calendar timer with `Persistent=true` would also fire at boot after a missed run and could make two backups close together. A backup made less than 6 hours ago is skipped, so rebooting several times does not use up the history.
+- The work is split so that as much as possible is tested Python. `deploy/backup.sh` and `deploy/restore.sh` run as root and only unlock the stick (`cryptsetup open` with a key file), mount it `noexec,nosuid,nodev`, and unmount and lock it again from a shell `trap`, so it is locked even after an error. Everything that touches data is `repair_tracker/backup.py`.
+- The copying runs as the app's own user, not as root. A root process that opened the SQLite database could leave root-owned `-wal` and `-shm` files in the data folder, which would stop the app opening its own database. The stick's backup folder is handed to the app user before each run and each restore, because on a rebuilt host the app user may have a different number and could not otherwise read the files.
+- The database is copied with SQLite's backup function, which is safe while the app is running, then switched out of WAL mode so the copy is a single file, and checked with `PRAGMA integrity_check`.
+- On the stick, photos and PDFs are stored once under `blobs/`, named by their hash, and are copied only if missing or the wrong size. Each backup is a folder under `generations/` holding the database copy and a `manifest.json` listing every file with its checksum. The newest 10 are kept.
+- A backup is built in a temporary folder and renamed into place when complete, so a pulled stick leaves nothing that looks finished. Leftover temporary folders more than a day old are cleared.
+- A damaged live file (one whose contents do not match its name) is skipped and reported, and the rest of the backup still happens.
+- `repair_tracker/backup.py` writes `backup-status.json` in the data folder after every run, and the app reads it. A failed backup, a backup that skipped something, or no success for 30 days shows a warning at the top of every page. The installer writes a "no backup yet" status, so a missing backup is never silent. The exit code 3 means "stopped on a problem it understands and has reported", so the shell can tell it from a crash.
+- A restore checks the whole backup, every file against its checksum and the database against `quick_check`, before touching anything. The manifest comes from a stick, so every file name in it is checked against the allowed folders, file types and hash format, so it cannot name a path outside them. The database it replaces is moved aside to `before-restore-...`, never deleted. After a restore the app shows a warning until a new backup is made.
+- `restore.sh` stops the app first and starts it again afterwards, even if the restore fails. It will not run without a person to confirm or `--yes`. `--data-dir` restores into a scratch folder without touching the running app, which is how to test a restore.
+- A recovery passphrase for the stick is kept away from the host, and a second stick is kept unplugged and swapped monthly. That is the protection against anything that damages the host or whatever is plugged into it.
+- Photos and documents are never deleted from the stick by pruning, since later backups may still use them.
 
 ## 8. Testing
 
@@ -156,7 +185,7 @@ Residual risk: someone with root access to the host can read everything while it
 | 8 | Direct label printing over Bluetooth (optional) | Sockets, binary protocols, hardware integration |
 | 9 | HTTPS with Caddy and in-app scanning | TLS, certificate authorities, browser security rules |
 
-Phases 1 to 4 are built. Phases 1 to 7 give a working first version on plain HTTP over the home network. Phase 8 adds optional direct label printing. Phase 9 adds the camera scanner.
+Phases 1 to 7 are built, which is a working first version on plain HTTP over the home network. Phase 8 adds optional direct label printing. Phase 9 adds the camera scanner.
 
 ### Code layout
 
@@ -167,9 +196,14 @@ Phases 1 to 4 are built. Phases 1 to 7 give a working first version on plain HTT
 | `auth.py`, `csrf.py`, `users.py` | Login, lockout, CSRF tokens, creating users |
 | `items.py`, `status.py`, `images.py` | Item rules, the status flow, photo checks and storage |
 | `documents.py` | The PDF library, tags and document links |
+| `search.py`, `export.py` | Full-text search, and the CSV downloads |
+| `labels.py`, `views_labels.py` | Drawing the label images, and the `/go/` page a QR code opens |
+| `backup.py` | Backups, restores and the status file, run on its own with `python3 -m repair_tracker.backup` |
+| `wsgi.py` | The entry point gunicorn uses |
+| `deploy/` | The installer, backup and restore scripts, systemd units and example settings |
 | `stock.py`, `money.py`, `profit.py` | Stock rules, money in pence, profit |
 | `views_*.py`, `main.py` | Web pages. They read the form, call the rules and show the result |
-| `cli.py` | `create-user` and `check-stock` commands |
+| `cli.py` | `create-user`, `check-stock` and `reindex-search` commands |
 
 The rules live in the modules without `views` in their name. This keeps them testable without a web request.
 
@@ -182,10 +216,15 @@ The rules live in the modules without `views` in their name. This keeps them tes
 | 14 mm label height | A QR code this small needs a short address and a good print. Test scanning from both phones |
 | iPhone trust for a local CA | Needs an extra step to turn on full trust. Document it in the README |
 | USB stick failure | A single stick can fail. Use the second stick and test restores |
-| Stick passphrase | Decide where the recovery passphrase is stored |
+| Stick passphrase | Decide where the recovery passphrase is stored. Without it, and without the key file, the backups cannot be read |
+| Scripts not run on real hardware | `install.sh`, the units and the LUKS steps have been tested only with fake commands. Run the dry run first, follow `install.md`, and test a restore |
+| Plain HTTP | Until phase 9 the sign-in travels unencrypted across the home network |
 | Unofficial printer protocol | It was reverse engineered and may break if Nelko changes the firmware. Image download stays as the fallback |
 | Single Bluetooth connection | The printer accepts one link at a time. If the phone's Nelko app is connected, the host cannot print |
 | Bluetooth on the host | The controller is visible. Confirm it can pair with and print to the P21 in phase 8 |
+| Python without FTS5 | A Python whose SQLite lacks FTS5 cannot run the app. Ubuntu's does not have this problem. The app says so clearly at start-up |
+| Label orientation and print test | Which way to turn the label for the Nelko app is not known. Print a test label turned each way, and scan it with both phones |
+| Pillow version | The tests ran on Pillow 13 on a Mac. Ubuntu's `python3-pil` is 10.2. The code uses only features present in 10.1 and later, but run the tests on the host to confirm |
 | iPhone photos | Photos in HEIC format are refused. Safari usually converts to JPEG when uploading through a form, but this has not been tested |
 | PDF viewing in browsers | Check the built-in viewer on desktop Chrome, Firefox and the phones, including opening at a page |
 | No deletion of photos or documents | A mistaken upload stays. Deleting needs a check that nothing else uses the file |
