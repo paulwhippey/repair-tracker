@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# App data and secrets. Never commit these.
+*.db
+*.sqlite
+*.sqlite3
+uploads/
+backups/
+.env
+*.key
+*.pem
+secrets/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+
+# Flask instance folder: local database and the generated secret key
+instance/

@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant S as systemd timer
+  participant B as backup script
+  participant DB as SQLite database
+  participant U as USB stick
+  S->>B: Start a few minutes after boot
+  B->>U: Look for stick by label
+  alt Stick not found
+    B->>B: Write warning flag for the app banner
+  else Stick found
+    B->>U: Unlock with root-only key file and mount
+    B->>DB: Run SQLite backup command for a consistent copy
+    B->>U: Copy database, uploads and checksums
+    B->>U: Verify checksums
+    B->>U: Delete generations older than the last 10
+    B->>U: Unmount and lock
+    B->>B: Clear warning flag and log success
+  end

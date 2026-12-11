@@ -1,0 +1,39 @@
+{# Shows the documents linked to an item or a component, and a form to link another.
+   Needs: links, library, action (the URL the form posts to). #}
+<h2>Documents</h2>
+{% if links %}
+<ul class="doclinks">
+  {% for link in links %}
+  <li>
+    <a href="{{ url_for('documents.document_file', document_id=link['document_id']) }}{% if link['page'] %}#page={{ link['page'] }}{% endif %}">{{ link['title'] }}</a>
+    {% if link['page'] %}<span>page {{ link['page'] }}</span>{% endif %}
+    {% if link['note'] %}<span>- {{ link['note'] }}</span>{% endif %}
+    <small>({{ link['username'] }})</small>
+    <form class="inline" method="post" action="{{ url_for('documents.remove_link', link_id=link['id']) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Remove link</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No documents linked yet.</p>
+{% endif %}
+{% if library %}
+<form class="inline" method="post" action="{{ action }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Document
+    <select name="document_id" required>
+      <option value="">Choose...</option>
+      {% for doc in library %}
+      <option value="{{ doc['id'] }}">{{ doc['title'] }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Page <input name="page" inputmode="numeric" size="5"></label>
+  <label>Note <input name="note" maxlength="100"></label>
+  <button type="submit">Link document</button>
+</form>
+{% else %}
+<p><small>The library is empty. <a href="{{ url_for('documents.new_document') }}">Add a PDF</a> first.</small></p>
+{% endif %}

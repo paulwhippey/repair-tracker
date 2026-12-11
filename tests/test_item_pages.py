@@ -1,0 +1,345 @@
+import base64
+import re
+
+import pytest
+from conftest import get_csrf_token, log_in
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+)
+
+
+@pytest.fixture
+def signed_in(client, user):
+    log_in(client)
+    return client
+
+
+def post(client, url, data=None, page="/items/new", **kwargs):
+    data = dict(data or {})
+    data["csrf_token"] = get_csrf_token(client, page)
+    return client.post(url, data=data, **kwargs)
+
+
+def add_item(client, **overrides):
+    data = {
+        "name": "Marantz 2270",
+        "make": "Marantz",
+        "model": "2270",
+        "fault": "No sound",
+        "purchase": "50",
+        "fees": "0",
+        "acquired_on": "2026-12-01",
+    }
+    data.update(overrides)
+    response = post(client, "/items/new", data)
+    assert response.status_code == 302, response.get_data(as_text=True)
+    return int(re.search(r"/items/(\d+)", response.headers["Location"]).group(1))
+
+
+# --- access control -------------------------------------------------------------------
+
+
+def _routes(app, method):
+    for rule in app.url_map.iter_rules():
+        if rule.endpoint in {"static", "auth.login"} or method not in rule.methods:
+            continue
+        yield re.sub(r"<int:\w+>", "1", rule.rule)
+
+
+def test_every_page_needs_a_login(app, client):
+    for url in _routes(app, "GET"):
+        response = client.get(url)
+        assert response.status_code == 302, url
+        assert "/login" in response.headers["Location"], url
+
+
+def test_every_post_needs_a_login(app, client):
+    for url in _routes(app, "POST"):
+        # A fresh valid token each time, because logging out clears the session. No one is
+        # signed in, so every page must still turn the request away.
+        token = get_csrf_token(client)
+        response = client.post(url, data={"csrf_token": token})
+        assert response.status_code == 302, url
+        assert "/login" in response.headers["Location"], url
+
+
+def test_every_post_needs_a_csrf_token(app, signed_in):
+    for url in _routes(app, "POST"):
+        assert signed_in.post(url, data={}).status_code == 400, url
+
+
+# --- items ----------------------------------------------------------------------------
+
+
+def test_add_and_view_an_item(signed_in):
+    item_id = add_item(signed_in)
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "R-0001: Marantz 2270" in page
+    assert "£50.00" in page
+    assert "Acquired" in page
+
+
+def test_missing_name_shows_an_error_and_keeps_what_was_typed(signed_in):
+    response = post(signed_in, "/items/new", {"name": "", "make": "Sony", "purchase": "5"})
+    page = response.get_data(as_text=True)
+    assert response.status_code == 400
+    assert "Enter a name." in page
+    assert 'value="Sony"' in page
+    assert "No items to show." in signed_in.get("/items").get_data(as_text=True)
+
+
+def test_unknown_item_is_a_404(signed_in):
+    assert signed_in.get("/items/999").status_code == 404
+    assert post(signed_in, "/items/999/notes", {"body": "hi"}).status_code == 404
+
+
+def test_item_list_filters_by_status(signed_in):
+    first = add_item(signed_in, name="Radio one")
+    add_item(signed_in, name="Radio two")
+    post(
+        signed_in,
+        f"/items/{first}/status",
+        {"from_status": "acquired", "new_status": "diagnosing"},
+    )
+    diagnosing = signed_in.get("/items?status=diagnosing").get_data(as_text=True)
+    assert "Radio one" in diagnosing
+    assert "Radio two" not in diagnosing
+    assert signed_in.get("/items?status=bogus").status_code == 400
+
+
+def test_edit_an_item(signed_in):
+    item_id = add_item(signed_in)
+    response = post(
+        signed_in,
+        f"/items/{item_id}/edit",
+        {
+            "name": "Marantz 2270 receiver",
+            "make": "Marantz",
+            "model": "2270",
+            "fault": "Fixed",
+            "purchase": "55.50",
+            "fees": "1",
+            "acquired_on": "2026-12-01",
+        },
+    )
+    assert response.status_code == 302
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "Marantz 2270 receiver" in page
+    assert "£55.50" in page
+
+
+def test_edit_form_is_filled_in(signed_in):
+    item_id = add_item(signed_in, purchase="12.5")
+    page = signed_in.get(f"/items/{item_id}/edit").get_data(as_text=True)
+    assert 'value="12.50"' in page
+    assert 'value="Marantz 2270"' in page
+
+
+# --- status ---------------------------------------------------------------------------
+
+
+def test_status_buttons_offer_only_allowed_moves(signed_in):
+    item_id = add_item(signed_in)
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "Move to Diagnosing" in page
+    assert "Move to Sold" not in page
+
+
+def test_status_change_through_the_page(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    post(signed_in, url, {"from_status": "acquired", "new_status": "diagnosing"})
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "Status changed from Acquired to Diagnosing." in page
+
+
+def test_forbidden_status_change_shows_a_message(signed_in):
+    item_id = add_item(signed_in)
+    response = post(
+        signed_in,
+        f"/items/{item_id}/status",
+        {"from_status": "acquired", "new_status": "sold", "sale": "10", "sold_on": "2026-12-02"},
+        follow_redirects=True,
+    )
+    assert "cannot move from Acquired to Sold" in response.get_data(as_text=True)
+
+
+def test_full_life_of_an_item_ends_in_a_sale(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        post(signed_in, url, {"from_status": current, "new_status": new})
+    post(
+        signed_in,
+        url,
+        {"from_status": "listed", "new_status": "sold", "sale": "120", "sold_on": "2026-12-10"},
+    )
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "£120.00 on 2026-12-10" in page
+    assert "Move to" not in page
+    # A sold item shows its sale details when edited.
+    edit = signed_in.get(f"/items/{item_id}/edit").get_data(as_text=True)
+    assert 'value="120.00"' in edit
+
+
+def test_bad_sale_price_is_refused(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        post(signed_in, url, {"from_status": current, "new_status": new})
+    post(
+        signed_in,
+        url,
+        {"from_status": "listed", "new_status": "sold", "sale": "lots", "sold_on": "2026-12-10"},
+    )
+    assert "Listed" in signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+
+
+# --- notes ----------------------------------------------------------------------------
+
+
+def test_notes_show_author_and_text(signed_in):
+    item_id = add_item(signed_in)
+    post(signed_in, f"/items/{item_id}/notes", {"body": "Replaced C12."})
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "Replaced C12." in page
+    assert "alice" in page
+
+
+def test_empty_note_is_refused(signed_in):
+    item_id = add_item(signed_in)
+    response = post(signed_in, f"/items/{item_id}/notes", {"body": "  "}, follow_redirects=True)
+    assert "Write something in the note." in response.get_data(as_text=True)
+
+
+def test_markup_in_notes_and_names_is_shown_as_text(signed_in):
+    evil = "<script>alert(1)</script>"
+    item_id = add_item(signed_in, name=evil, fault=evil)
+    post(signed_in, f"/items/{item_id}/notes", {"body": evil})
+    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert evil not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+
+
+# --- photos ---------------------------------------------------------------------------
+
+
+def upload(client, item_id, files):
+    data = {"photo": files, "csrf_token": get_csrf_token(client, f"/items/{item_id}")}
+    return client.post(
+        f"/items/{item_id}/photos",
+        data=data,
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+
+
+def test_upload_and_view_a_photo(app, signed_in):
+    from io import BytesIO
+
+    item_id = add_item(signed_in)
+    response = upload(signed_in, item_id, [(BytesIO(PNG), "front.png")])
+    assert "1 photo added." in response.get_data(as_text=True)
+    photo = signed_in.get("/photos/1")
+    assert photo.status_code == 200
+    assert photo.data == PNG
+    assert photo.mimetype == "image/png"
+    assert photo.headers["X-Content-Type-Options"] == "nosniff"
+    assert "sandbox" in photo.headers["Content-Security-Policy"]
+
+
+def test_photo_is_not_visible_when_signed_out(app, signed_in):
+    from io import BytesIO
+
+    item_id = add_item(signed_in)
+    upload(signed_in, item_id, [(BytesIO(PNG), "front.png")])
+    stranger = app.test_client()
+    assert stranger.get("/photos/1").status_code == 302
+
+
+def test_a_web_page_pretending_to_be_a_photo_is_refused(signed_in):
+    from io import BytesIO
+
+    item_id = add_item(signed_in)
+    html = b"<html><script>alert(1)</script></html>"
+    response = upload(signed_in, item_id, [(BytesIO(html), "photo.jpg")])
+    assert "Only JPEG, PNG and WebP photos can be added." in response.get_data(as_text=True)
+    assert signed_in.get("/photos/1").status_code == 404
+
+
+def test_uploaded_file_name_is_never_used(app, signed_in, tmp_path):
+    from io import BytesIO
+
+    item_id = add_item(signed_in)
+    upload(signed_in, item_id, [(BytesIO(PNG), "../../../../tmp/evil.png")])
+    stored = [p.name for p in (tmp_path / "uploads" / "photos").iterdir()]
+    assert len(stored) == 1
+    assert re.fullmatch(r"[0-9a-f]{64}\.png", stored[0])
+
+
+def test_oversized_photo_is_refused(signed_in, monkeypatch):
+    from io import BytesIO
+
+    from repair_tracker import images
+
+    monkeypatch.setattr(images, "MAX_PHOTO_BYTES", 10)
+    item_id = add_item(signed_in)
+    response = upload(signed_in, item_id, [(BytesIO(PNG), "big.png")])
+    assert "larger than 10 MB" in response.get_data(as_text=True)
+    assert signed_in.get("/photos/1").status_code == 404
+
+
+def test_upload_with_no_file_shows_a_message(signed_in):
+    item_id = add_item(signed_in)
+    response = upload(signed_in, item_id, [])
+    assert "Choose a photo to upload." in response.get_data(as_text=True)
+
+
+def test_too_many_photos_at_once_is_refused(signed_in):
+    from io import BytesIO
+
+    item_id = add_item(signed_in)
+    files = [(BytesIO(PNG), f"p{i}.png") for i in range(6)]
+    response = upload(signed_in, item_id, files)
+    assert "at most 5 photos" in response.get_data(as_text=True)
+    assert signed_in.get("/photos/1").status_code == 404
+
+
+def test_the_same_photo_on_two_items_is_stored_once(signed_in, tmp_path):
+    from io import BytesIO
+
+    first, second = add_item(signed_in), add_item(signed_in, name="Other")
+    upload(signed_in, first, [(BytesIO(PNG), "a.png")])
+    upload(signed_in, second, [(BytesIO(PNG), "b.png")])
+    assert len(list((tmp_path / "uploads" / "photos").iterdir())) == 1
+    assert signed_in.get("/photos/2").data == PNG
+
+
+def test_request_larger_than_the_cap_is_refused(app, signed_in):
+    from io import BytesIO
+
+    item_id = add_item(signed_in)
+    app.config["MAX_CONTENT_LENGTH"] = 1000
+    data = {
+        "photo": (BytesIO(PNG + b"\x00" * 5000), "big.png"),
+        "csrf_token": get_csrf_token(signed_in, f"/items/{item_id}"),
+    }
+    response = signed_in.post(
+        f"/items/{item_id}/photos", data=data, content_type="multipart/form-data"
+    )
+    assert response.status_code == 413
+
+
+def test_times_are_shown_in_local_time(app):
+    local_time = app.jinja_env.filters["local_time"]
+    assert local_time("2026-01-15T12:00:00Z") == "15 Jan 2026, 12:00"  # winter: same as UTC
+    assert local_time("2026-07-01T12:00:00Z") == "01 Jul 2026, 13:00"  # summer: one hour on

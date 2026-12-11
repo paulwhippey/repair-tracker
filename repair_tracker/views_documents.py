@@ -1,0 +1,175 @@
+"""Web pages for the PDF library and for linking documents to items and components."""
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+
+from . import auth, documents, images
+from .db import get_db
+
+bp = Blueprint("documents", __name__)
+
+
+@bp.before_request
+def _require_login():
+    return auth.require_login()
+
+
+def _get_document_or_404(document_id: int):
+    document = documents.get_document(get_db(), document_id)
+    if document is None:
+        abort(404)
+    return document
+
+
+@bp.route("/documents")
+def list_documents():
+    tag = request.args.get("tag", "").strip()
+    if tag:
+        try:
+            tag = documents.normalise_tag(tag)
+        except ValueError:
+            abort(400, "Unknown tag.")
+    return render_template(
+        "documents/list.html", rows=documents.list_documents(get_db(), tag or None), tag=tag
+    )
+
+
+@bp.route("/documents/new", methods=("GET", "POST"))
+def new_document():
+    if request.method == "GET":
+        return render_template("documents/form.html", form={}, errors={}, document=None)
+
+    values, errors = documents.validate_form(request.form)
+    upload = request.files.get("pdf")
+    data = b""
+    if upload is None or not upload.filename:
+        errors["pdf"] = "Choose a PDF to upload."
+    else:
+        # Read one byte more than the limit, so an oversized file is noticed without holding
+        # all of it in memory.
+        data = upload.read(documents.MAX_PDF_BYTES + 1)
+        if len(data) > documents.MAX_PDF_BYTES:
+            errors["pdf"] = "That file is larger than 50 MB."
+        elif not documents.is_pdf(data):
+            errors["pdf"] = "Only PDF files can be added."
+    if errors:
+        return render_template(
+            "documents/form.html", form=request.form, errors=errors, document=None
+        ), 400
+
+    db = get_db()
+    sha = images.store(current_app.config["UPLOAD_DIR"], data, "pdf", folder="documents")
+    try:
+        document_id = documents.create_document(db, g.user["id"], values, sha, len(data))
+    except documents.DuplicateDocument as duplicate:
+        flash("That PDF is already in the library.", "error")
+        return redirect(url_for("documents.show_document", document_id=duplicate.existing_id))
+    flash("Document added.", "success")
+    return redirect(url_for("documents.show_document", document_id=document_id))
+
+
+@bp.route("/documents/<int:document_id>")
+def show_document(document_id: int):
+    document = _get_document_or_404(document_id)
+    return render_template(
+        "documents/detail.html",
+        document=document,
+        links=documents.links_for_document(get_db(), document_id),
+    )
+
+
+@bp.route("/documents/<int:document_id>/edit", methods=("GET", "POST"))
+def edit_document(document_id: int):
+    document = _get_document_or_404(document_id)
+    if request.method == "POST":
+        values, errors = documents.validate_form(request.form)
+        if not errors:
+            documents.update_document(get_db(), g.user["id"], document_id, values)
+            flash("Document updated.", "success")
+            return redirect(url_for("documents.show_document", document_id=document_id))
+        return render_template(
+            "documents/form.html", form=request.form, errors=errors, document=document
+        ), 400
+    form = {"title": document["title"], "tags": document["tags"].replace(",", ", ")}
+    return render_template("documents/form.html", form=form, errors={}, document=document)
+
+
+@bp.route("/documents/<int:document_id>/file")
+def document_file(document_id: int):
+    document = _get_document_or_404(document_id)
+    path = images.path_for(
+        current_app.config["UPLOAD_DIR"], document["sha256"], "pdf", folder="documents"
+    )
+    if not path.is_file():
+        abort(404)
+    response = send_file(
+        path,
+        mimetype="application/pdf",
+        as_attachment=request.args.get("download") == "1",
+        download_name=f"{documents.slug(document['title'])}.pdf",
+    )
+    # Allow nothing. The sandbox option is deliberately not used, because Chrome's PDF viewer
+    # will not run inside a sandboxed document.
+    response.headers["Content-Security-Policy"] = "default-src 'none'"
+    return response
+
+
+def _add_link(**target):
+    document_id = request.form.get("document_id", "")
+    try:
+        if not document_id.isdigit():
+            raise ValueError("Choose a document.")
+        documents.add_link(
+            get_db(),
+            g.user["id"],
+            int(document_id),
+            page=documents.parse_page(request.form.get("page", "")),
+            note=request.form.get("note", ""),
+            **target,
+        )
+    except ValueError as error:
+        flash(str(error), "error")
+    else:
+        flash("Document linked.", "success")
+
+
+@bp.route("/items/<int:item_id>/documents", methods=("POST",))
+def link_to_item(item_id: int):
+    from . import items
+
+    if items.get_item(get_db(), item_id) is None:
+        abort(404)
+    _add_link(item_id=item_id)
+    return redirect(url_for("items.show_item", item_id=item_id))
+
+
+@bp.route("/stock/<int:component_id>/documents", methods=("POST",))
+def link_to_component(component_id: int):
+    from . import stock
+
+    if stock.get_component(get_db(), component_id) is None:
+        abort(404)
+    _add_link(component_id=component_id)
+    return redirect(url_for("stock.show_component", component_id=component_id))
+
+
+@bp.route("/documents/links/<int:link_id>/remove", methods=("POST",))
+def remove_link(link_id: int):
+    try:
+        link = documents.remove_link(get_db(), g.user["id"], link_id)
+    except ValueError:
+        abort(404)
+    flash("Link removed.", "success")
+    if link["item_id"] is not None:
+        return redirect(url_for("items.show_item", item_id=link["item_id"]))
+    return redirect(url_for("stock.show_component", component_id=link["component_id"]))

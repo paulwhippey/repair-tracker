@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit document' if document else 'Add a PDF' }} - Repair Tracker{% endblock %}
+{% block content %}
+<h1>{{ 'Edit document' if document else 'Add a PDF' }}</h1>
+<form method="post"{% if not document %} enctype="multipart/form-data"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if not document %}
+  <label>PDF file (up to 50 MB)
+    <input type="file" name="pdf" accept="application/pdf">
+    {% if errors.get('pdf') %}<span class="error">{{ errors['pdf'] }}</span>{% endif %}
+  </label>
+  {% endif %}
+  <label>Title
+    <input name="title" value="{{ form.get('title', '') }}">
+    <small>For example: Marantz 2270 service manual</small>
+    {% if errors.get('title') %}<span class="error">{{ errors['title'] }}</span>{% endif %}
+  </label>
+  <label>Tags
+    <input name="tags" value="{{ form.get('tags', '') }}">
+    <small>Separate with commas, for example: schematic, marantz, receiver</small>
+    {% if errors.get('tags') %}<span class="error">{{ errors['tags'] }}</span>{% endif %}
+  </label>
+  <button type="submit">{{ 'Save' if document else 'Upload' }}</button>
+</form>
+<p><a href="{{ url_for('documents.show_document', document_id=document['id']) if document else url_for('documents.list_documents') }}">Cancel</a></p>
+{% endblock %}

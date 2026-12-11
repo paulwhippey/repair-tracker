@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit item' if item else 'Add an item' }} - Repair Tracker{% endblock %}
+{% block content %}
+<h1>{{ 'Edit ' ~ item_code(item['id']) if item else 'Add an item' }}</h1>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% macro field(name, label, type='text', hint='') %}
+  <label>{{ label }}
+    <input name="{{ name }}" type="{{ type }}" value="{{ form.get(name, '') }}"
+           {% if type == 'text' and name in ('purchase', 'fees', 'sale') %}inputmode="decimal"{% endif %}>
+    {% if hint %}<small>{{ hint }}</small>{% endif %}
+    {% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}
+  </label>
+  {% endmacro %}
+  {{ field('name', 'Name', hint='For example: Marantz 2270 receiver') }}
+  {{ field('make', 'Make') }}
+  {{ field('model', 'Model') }}
+  <label>Fault
+    <textarea name="fault" rows="4">{{ form.get('fault', '') }}</textarea>
+    {% if errors.get('fault') %}<span class="error">{{ errors['fault'] }}</span>{% endif %}
+  </label>
+  {{ field('purchase', 'Purchase price (£)') }}
+  {{ field('fees', 'Fees (£)', hint='Selling fees, postage and similar') }}
+  {{ field('acquired_on', 'Date acquired', type='date') }}
+  {% if item and item['status'] == 'sold' %}
+  {{ field('sale', 'Sale price (£)') }}
+  {{ field('sold_on', 'Date sold', type='date') }}
+  {% endif %}
+  <button type="submit">Save</button>
+</form>
+<p><a href="{{ url_for('items.show_item', item_id=item['id']) if item else url_for('items.list_items') }}">Cancel</a></p>
+{% endblock %}

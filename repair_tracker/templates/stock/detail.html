@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} {{ component['part_number'] }} - Repair Tracker{% endblock %}
+{% block content %}
+<h1>{{ code }}: {{ component['part_number'] }}</h1>
+<p><a href="{{ url_for('stock.edit_component', component_id=component['id']) }}">Edit details</a>
+   <a href="{{ url_for('stock.list_stock') }}">All stock</a></p>
+<dl class="details">
+  <dt>Description</dt><dd>{{ component['description'] or '-' }}</dd>
+  <dt>Package</dt><dd>{{ component['package'] or '-' }}</dd>
+  <dt>Location</dt><dd>{{ component['location'] or '-' }}</dd>
+  <dt>In stock</dt><dd><strong>{{ component['quantity'] }}</strong></dd>
+  <dt>Reorder at</dt><dd>{{ component['min_quantity'] or 'No warning set' }}</dd>
+  <dt>Average cost</dt><dd>{{ component['avg_cost_pence']|pounds }}</dd>
+</dl>
+{% if component['min_quantity'] > 0 and component['quantity'] <= component['min_quantity'] %}
+<p class="flash error">Low stock. Time to reorder.</p>
+{% endif %}
+
+<h2>Receive stock</h2>
+<form class="inline" method="post" action="{{ url_for('stock.receive', component_id=component['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>How many <input name="quantity" inputmode="numeric" required size="6"></label>
+  <label>Cost of one (£) <input name="unit_cost" inputmode="decimal" value="0.00" size="8"></label>
+  <label>Note <input name="note" maxlength="200"></label>
+  <button type="submit">Add to stock</button>
+</form>
+
+<h2>Stock check</h2>
+<form class="inline" method="post" action="{{ url_for('stock.adjust', component_id=component['id']) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Number counted <input name="counted" inputmode="numeric" required size="6"></label>
+  <label>Reason <input name="reason" maxlength="200" required></label>
+  <button type="submit">Correct the stock</button>
+</form>
+
+{% with links=doc_links, action=url_for('documents.link_to_component', component_id=component['id']) %}{% include 'documents/_links.html' %}{% endwith %}
+
+<h2>History</h2>
+<table>
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th><th>Repair</th><th>Note</th></tr></thead>
+  <tbody>
+  {% for m in movements %}
+  <tr>
+    <td>{{ m['created_at']|local_time }}</td>
+    <td>{{ m['username'] }}</td>
+    <td>{{ reasons[m['reason']] }}</td>
+    <td>{{ '%+d'|format(m['change']) }}</td>
+    <td>{% if m['item_id'] %}<a href="{{ url_for('items.show_item', item_id=m['item_id']) }}">{{ item_code(m['item_id']) }}</a>{% endif %}</td>
+    <td>{{ m['note'] }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6">No history yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

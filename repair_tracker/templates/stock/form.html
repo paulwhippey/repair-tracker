@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit component' if component else 'Add a component' }} - Repair Tracker{% endblock %}
+{% block content %}
+<h1>{{ 'Edit ' ~ component_code(component['id']) if component else 'Add a component' }}</h1>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% macro field(name, label, hint='') %}
+  <label>{{ label }}
+    <input name="{{ name }}" value="{{ form.get(name, '') }}"
+           {% if name in ('quantity', 'min_quantity') %}inputmode="numeric"{% elif name == 'unit_cost' %}inputmode="decimal"{% endif %}>
+    {% if hint %}<small>{{ hint }}</small>{% endif %}
+    {% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}
+  </label>
+  {% endmacro %}
+  {{ field('part_number', 'Part number', 'For example: 2N3904 or 100nF X7R') }}
+  {{ field('description', 'Description') }}
+  {{ field('package', 'Package', 'For example: TO-92 or 0805') }}
+  {{ field('location', 'Location', 'For example: Drawer B3') }}
+  {{ field('min_quantity', 'Reorder level', 'Warn when stock falls to this number. Leave at 0 for no warning.') }}
+  {% if not component %}
+  {{ field('quantity', 'Quantity in stock now') }}
+  {{ field('unit_cost', 'Cost of one part (£)', 'Held to the nearest penny.') }}
+  {% endif %}
+  <button type="submit">Save</button>
+</form>
+<p><a href="{{ url_for('stock.show_component', component_id=component['id']) if component else url_for('stock.list_stock') }}">Cancel</a></p>
+{% endblock %}

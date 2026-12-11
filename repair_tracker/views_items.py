@@ -1,0 +1,231 @@
+"""Web pages for items, their notes and their photos."""
+
+from datetime import date
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+
+from . import auth, documents, images, items, profit, status, stock
+from .db import get_db
+from .money import parse_pounds, pence_to_input
+
+bp = Blueprint("items", __name__)
+
+MAX_PHOTOS_PER_UPLOAD = 5
+
+
+@bp.before_request
+def _require_login():
+    # Applies to every page in this file, so a new page cannot forget to ask for a login.
+    return auth.require_login()
+
+
+def _get_item_or_404(item_id: int):
+    item = items.get_item(get_db(), item_id)
+    if item is None:
+        abort(404)
+    return item
+
+
+def _form_from_item(item) -> dict:
+    """Text for the edit form, taken from a saved item."""
+    form = {
+        "name": item["name"],
+        "make": item["make"],
+        "model": item["model"],
+        "fault": item["fault"],
+        "purchase": pence_to_input(item["purchase_pence"]),
+        "fees": pence_to_input(item["fees_pence"]),
+        "acquired_on": item["acquired_on"],
+    }
+    if item["status"] == "sold":
+        form["sale"] = pence_to_input(item["sale_pence"])
+        form["sold_on"] = item["sold_on"]
+    return form
+
+
+@bp.route("/items")
+def list_items():
+    status_filter = request.args.get("status") or None
+    if status_filter is not None and status_filter not in status.STATUSES:
+        abort(400, "Unknown status.")
+    rows = items.list_items(get_db(), status_filter)
+    return render_template(
+        "items/list.html", rows=rows, status_filter=status_filter, statuses=status.STATUSES
+    )
+
+
+@bp.route("/items/new", methods=("GET", "POST"))
+def new_item():
+    if request.method == "POST":
+        values, errors = items.validate_item_form(request.form)
+        if not errors:
+            item_id = items.create_item(get_db(), g.user["id"], values)
+            flash("Item added.", "success")
+            return redirect(url_for("items.show_item", item_id=item_id))
+        return render_template("items/form.html", form=request.form, errors=errors, item=None), 400
+    form = {"acquired_on": date.today().isoformat(), "purchase": "0.00", "fees": "0.00"}
+    return render_template("items/form.html", form=form, errors={}, item=None)
+
+
+@bp.route("/items/<int:item_id>")
+def show_item(item_id: int):
+    db = get_db()
+    item = _get_item_or_404(item_id)
+    return render_template(
+        "items/detail.html",
+        item=item,
+        code=items.item_code(item_id),
+        notes=items.list_notes(db, item_id),
+        photos=items.list_photos(db, item_id),
+        next_statuses=status.allowed_next(item["status"]),
+        today=date.today().isoformat(),
+        parts=stock.list_parts_used(db, item_id),
+        doc_links=documents.links_for_item(db, item_id),
+        library=documents.list_documents(db),
+        money=profit.summary(db, item),
+        parts_editable=item["status"] in stock.PARTS_EDITABLE,
+        available=[c for c in stock.list_components(db) if c["quantity"] > 0],
+    )
+
+
+@bp.route("/items/<int:item_id>/edit", methods=("GET", "POST"))
+def edit_item(item_id: int):
+    item = _get_item_or_404(item_id)
+    is_sold = item["status"] == "sold"
+    if request.method == "POST":
+        values, errors = items.validate_item_form(request.form, is_sold=is_sold)
+        if not errors:
+            items.update_item(get_db(), g.user["id"], item_id, values)
+            flash("Item updated.", "success")
+            return redirect(url_for("items.show_item", item_id=item_id))
+        return (
+            render_template("items/form.html", form=request.form, errors=errors, item=item),
+            400,
+        )
+    return render_template("items/form.html", form=_form_from_item(item), errors={}, item=item)
+
+
+@bp.route("/items/<int:item_id>/status", methods=("POST",))
+def change_status(item_id: int):
+    _get_item_or_404(item_id)
+    db = get_db()
+    new_status = request.form.get("new_status", "")
+    sale_pence = sold_on = None
+    try:
+        if new_status == "sold":
+            sale_pence = parse_pounds(request.form.get("sale", ""))
+            sold_on = items.parse_date(request.form.get("sold_on", ""))
+        items.change_status(
+            db,
+            g.user["id"],
+            item_id,
+            new_status,
+            expected_from=request.form.get("from_status", ""),
+            sale_pence=sale_pence,
+            sold_on=sold_on,
+        )
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
+        return redirect(url_for("items.show_item", item_id=item_id)), 303
+    flash("Status updated.", "success")
+    return redirect(url_for("items.show_item", item_id=item_id))
+
+
+@bp.route("/items/<int:item_id>/notes", methods=("POST",))
+def add_note(item_id: int):
+    _get_item_or_404(item_id)
+    try:
+        items.add_note(get_db(), g.user["id"], item_id, request.form.get("body", ""))
+    except ValueError as error:
+        flash(str(error), "error")
+    else:
+        flash("Note added.", "success")
+    return redirect(url_for("items.show_item", item_id=item_id))
+
+
+@bp.route("/items/<int:item_id>/photos", methods=("POST",))
+def upload_photos(item_id: int):
+    _get_item_or_404(item_id)
+    uploads = [f for f in request.files.getlist("photo") if f.filename]
+    if not uploads:
+        flash("Choose a photo to upload.", "error")
+        return redirect(url_for("items.show_item", item_id=item_id))
+    if len(uploads) > MAX_PHOTOS_PER_UPLOAD:
+        flash(f"Upload at most {MAX_PHOTOS_PER_UPLOAD} photos at a time.", "error")
+        return redirect(url_for("items.show_item", item_id=item_id))
+
+    db = get_db()
+    saved = 0
+    for upload in uploads:
+        # Read one byte more than the limit, so an oversized file is noticed without
+        # holding all of it in memory.
+        data = upload.read(images.MAX_PHOTO_BYTES + 1)
+        if len(data) > images.MAX_PHOTO_BYTES:
+            flash("A photo was larger than 10 MB and was not added.", "error")
+            continue
+        kind = images.detect(data)
+        if kind is None:
+            flash("Only JPEG, PNG and WebP photos can be added.", "error")
+            continue
+        ext, mime = kind
+        sha = images.store(current_app.config["UPLOAD_DIR"], data, ext)
+        items.add_photo(db, g.user["id"], item_id, sha, ext, mime, len(data))
+        saved += 1
+    if saved:
+        flash(f"{saved} photo{'s' if saved != 1 else ''} added.", "success")
+    return redirect(url_for("items.show_item", item_id=item_id))
+
+
+@bp.route("/photos/<int:photo_id>")
+def show_photo(photo_id: int):
+    row = get_db().execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
+    if row is None:
+        abort(404)
+    path = images.path_for(current_app.config["UPLOAD_DIR"], row["sha256"], row["ext"])
+    if not path.is_file():
+        abort(404)
+    response = send_file(path, mimetype=row["mime"])
+    # Even if a file were not really an image, the browser must not run it as a page.
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return response
+
+
+@bp.route("/items/<int:item_id>/parts", methods=("POST",))
+def add_part(item_id: int):
+    _get_item_or_404(item_id)
+    try:
+        try:
+            component_id = int(request.form.get("component_id", ""))
+        except ValueError:
+            raise ValueError("Choose a component.") from None
+        quantity = stock.parse_quantity(request.form.get("quantity", ""), minimum=1)
+        stock.use_part(get_db(), g.user["id"], item_id, component_id, quantity)
+    except ValueError as error:
+        flash(str(error), "error")
+    else:
+        flash("Part added to the repair.", "success")
+    return redirect(url_for("items.show_item", item_id=item_id))
+
+
+@bp.route("/items/<int:item_id>/parts/<int:line_id>/remove", methods=("POST",))
+def remove_part(item_id: int, line_id: int):
+    _get_item_or_404(item_id)
+    try:
+        stock.remove_part_line(get_db(), g.user["id"], item_id, line_id)
+    except ValueError as error:
+        flash(str(error), "error")
+    else:
+        flash("Part removed and returned to stock.", "success")
+    return redirect(url_for("items.show_item", item_id=item_id))

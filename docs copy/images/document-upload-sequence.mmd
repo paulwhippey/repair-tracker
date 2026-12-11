@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant U as User
+  participant A as Flask app
+  participant F as Uploads folder
+  participant DB as SQLite
+  U->>A: Upload PDF with title and tags
+  A->>A: Read up to the size limit and check it starts with PDF header
+  A->>A: Work out the SHA-256 of the contents
+  A->>DB: Is this hash already in the library
+  alt Already in the library
+    A-->>U: Show the existing document
+  else New file
+    A->>F: Write temp file then rename to hash.pdf
+    A->>DB: Insert document row
+    A-->>U: Show the new document page
+  end
+  U->>A: Open document, optionally at a page
+  A->>DB: Look up the document, user must be signed in
+  A->>F: Read file named from the stored hash
+  A-->>U: Send PDF with safe headers, browser viewer opens at the page
