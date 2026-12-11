@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% block title %}{{ code }} {{ item['name'] }} - Repair Tracker{% endblock %}
+{% block title %}{{ item['item_ref'] }} - Repair Tracker{% endblock %}
 {% block content %}
-<h1>{{ code }}: {{ item['name'] }}
+<h1>{{ item['item_ref'] }}{% if item['make'] or item['model'] %}: {{ item['make'] }} {{ item['model'] }}{% endif %}
   <span class="badge {{ item['status'] }}">{{ item['status']|status_label }}</span></h1>
 <p><a href="{{ url_for('items.edit_item', item_id=item['id']) }}">Edit details</a>
    <a href="{{ url_for('items.list_items') }}">All items</a></p>
 
 <dl class="details">
+  <dt>Item ID</dt><dd>{{ item['item_ref'] }}</dd>
+  <dt>Code</dt><dd>{{ code }}</dd>
   <dt>Make</dt><dd>{{ item['make'] or '-' }}</dd>
   <dt>Model</dt><dd>{{ item['model'] or '-' }}</dd>
   <dt>Serial number</dt><dd>{{ item['serial_number'] or '-' }}</dd>

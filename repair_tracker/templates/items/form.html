@@ -12,7 +12,11 @@
     {% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}
   </label>
   {% endmacro %}
-  {{ field('name', 'Name', hint='For example: Marantz 2270 receiver') }}
+  {% if item %}
+  {{ field('item_ref', 'Item ID', hint='12 digits: the date as YYYYMMDD, then a 4 digit number. This is the number marked on the item, so change it only to correct a mistake.') }}
+  {% else %}
+  {{ field('item_ref', 'Item ID', hint='Leave blank to use the next free number for the date acquired. Today it would be ' ~ suggestion ~ '.') }}
+  {% endif %}
   {{ field('make', 'Make') }}
   {{ field('model', 'Model') }}
   {{ field('serial_number', 'Serial number') }}

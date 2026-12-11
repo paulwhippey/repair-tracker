@@ -12,7 +12,6 @@ def uid(db):
 
 def make_item(db, uid, **overrides):
     values = {
-        "name": "Marantz 2270",
         "make": "Marantz",
         "model": "2270",
         "fault": "No sound on left channel",
@@ -147,7 +146,6 @@ def test_counts_and_filtering(db, uid):
 
 def form(**overrides):
     data = {
-        "name": "Radio",
         "make": "Roberts",
         "model": "R200",
         "fault": "Dead",
@@ -169,8 +167,8 @@ def test_valid_form_is_cleaned():
 @pytest.mark.parametrize(
     ("overrides", "field"),
     [
-        ({"name": "  "}, "name"),
-        ({"name": "x" * 121}, "name"),
+        ({"item_ref": "123"}, "item_ref"),
+        ({"item_ref": "20261301ABCD"}, "item_ref"),
         ({"make": "x" * 81}, "make"),
         ({"fault": "x" * 2001}, "fault"),
         ({"purchase": "ten"}, "purchase"),
@@ -201,7 +199,6 @@ def test_activity_log_says_which_fields_an_edit_changed(db, uid):
     item_id = make_item(db, uid, serial_number="SN1", seal_details="Sticker 0042")
     values, _ = items.validate_item_form(
         {
-            "name": "Marantz 2270",
             "make": "Marantz",
             "model": "2270",
             "fault": "No sound on left channel",
@@ -222,7 +219,6 @@ def test_an_edit_that_changes_nothing_says_so(db, uid):
     item = items.get_item(db, item_id)
     values, _ = items.validate_item_form(
         {
-            "name": item["name"],
             "make": item["make"],
             "model": item["model"],
             "fault": item["fault"],
@@ -241,3 +237,129 @@ def test_moving_to_the_status_it_already_has_is_refused(db, uid):
     with pytest.raises(ValueError, match="already Acquired"):
         items.change_status(db, uid, item_id, "acquired", expected_from="acquired")
     assert items.list_notes(db, item_id) == []
+
+
+# --- the Item ID ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ref", ["202612110001", "202612319999", "202002290001", "199901010000"])
+def test_valid_item_ids(ref):
+    assert items.parse_item_ref(ref) == ref
+    assert items.parse_item_ref(f"  {ref}  ") == ref
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "",
+        "2026121100",
+        "2026121100011",
+        "20261211000a",
+        "2026-12-110001",
+        "20261301000",
+        "202613010001",
+        "202602300001",
+        "202302290001",
+    ],
+)
+def test_invalid_item_ids(ref):
+    with pytest.raises(ValueError):
+        items.parse_item_ref(ref)
+
+
+def test_item_ids_count_up_through_each_day(db, uid):
+    ids = [
+        items.get_item(db, make_item(db, uid, acquired_on="2026-12-01"))["item_ref"]
+        for _ in range(3)
+    ]
+    assert ids == ["202612010001", "202612010002", "202612010003"]
+    # A new day starts again at 0001, and the first day carries on from where it was.
+    other = make_item(db, uid, acquired_on="2026-12-02")
+    assert items.get_item(db, other)["item_ref"] == "202612020001"
+    again = make_item(db, uid, acquired_on="2026-12-01")
+    assert items.get_item(db, again)["item_ref"] == "202612010004"
+
+
+def test_next_item_id_follows_the_highest_for_the_day_not_the_count(db, uid):
+    # An ID entered by hand leaves a gap. The next one carries on after the highest.
+    make_item(db, uid, acquired_on="2026-12-01", item_ref="202612010007")
+    assert items.next_item_ref(db, "2026-12-01") == "202612010008"
+    assert items.next_item_ref(db, "2026-12-05") == "202612050001"
+
+
+def test_a_day_can_hold_at_most_9999_items(db, uid):
+    make_item(db, uid, acquired_on="2026-12-01", item_ref="202612019999")
+    with pytest.raises(ValueError, match="9999"):
+        items.next_item_ref(db, "2026-12-01")
+
+
+def test_an_item_id_typed_in_is_used_as_given(db, uid):
+    item = make_item(db, uid, item_ref="201905120042")
+    assert items.get_item(db, item)["item_ref"] == "201905120042"
+
+
+def test_an_item_id_cannot_be_used_twice(db, uid):
+    first = make_item(db, uid, item_ref="202612010005")
+    with pytest.raises(ValueError, match=f"already used by {items.item_code(first)}"):
+        make_item(db, uid, item_ref="202612010005")
+    assert len(items.list_items(db)) == 1
+
+
+def test_changing_an_item_id_is_checked_and_logged(db, uid):
+    one = make_item(db, uid, item_ref="202612010001")
+    two = make_item(db, uid, item_ref="202612010002")
+    base = {
+        "make": "Marantz",
+        "model": "2270",
+        "serial_number": "",
+        "fault": "No sound on left channel",
+        "seal_details": "",
+        "purchase_pence": 5000,
+        "fees_pence": 0,
+        "acquired_on": "2026-12-01",
+    }
+    with pytest.raises(ValueError, match="already used by R-0001"):
+        items.update_item(db, uid, two, {**base, "item_ref": "202612010001"})
+    assert items.get_item(db, two)["item_ref"] == "202612010002"
+    # Saving an item with its own ID is not a clash.
+    items.update_item(db, uid, one, {**base, "item_ref": "202612010001"})
+    items.update_item(db, uid, two, {**base, "item_ref": "202612010009"})
+    targets = [
+        r[0]
+        for r in db.execute("SELECT target FROM activity WHERE action = 'item_updated' ORDER BY id")
+    ]
+    assert targets == ["R-0001: no changes", "R-0002: item_ref"]
+
+
+def test_the_stored_name_is_make_and_model_or_the_item_id(db, uid):
+    named = items.get_item(db, make_item(db, uid, make="Marantz", model="2270"))
+    only_make = items.get_item(db, make_item(db, uid, make="Roberts", model=""))
+    neither = items.get_item(db, make_item(db, uid, make="", model=""))
+    assert named["name"] == "Marantz 2270"
+    assert only_make["name"] == "Roberts"
+    assert neither["name"] == neither["item_ref"]
+
+
+def test_two_people_adding_items_at_once_get_different_ids(app, db, uid):
+    import threading
+
+    from repair_tracker.db import connect
+
+    barrier = threading.Barrier(4)
+    made = []
+
+    def add():
+        conn = connect(app.config["DATABASE"])
+        try:
+            barrier.wait()
+            values, _ = items.validate_item_form(form(acquired_on="2026-12-01"))
+            made.append(items.get_item(conn, items.create_item(conn, uid, values))["item_ref"])
+        finally:
+            conn.close()
+
+    threads = [threading.Thread(target=add) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(made) == ["202612010001", "202612010002", "202612010003", "202612010004"]

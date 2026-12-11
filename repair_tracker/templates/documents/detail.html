@@ -17,7 +17,7 @@
   {% for link in links %}
   <li>
     {% if link['item_id'] %}
-    <a href="{{ url_for('items.show_item', item_id=link['item_id']) }}">{{ item_code(link['item_id']) }} {{ link['item_name'] }}</a>
+    <a href="{{ url_for('items.show_item', item_id=link['item_id']) }}">{{ link['item_ref'] }} ({{ item_code(link['item_id']) }})</a>
     {% else %}
     <a href="{{ url_for('stock.show_component', component_id=link['component_id']) }}">{{ component_code(link['component_id']) }} {{ link['part_number'] }}</a>
     {% endif %}

@@ -40,7 +40,7 @@ def _get_item_or_404(item_id: int):
 def _form_from_item(item) -> dict:
     """Text for the edit form, taken from a saved item."""
     form = {
-        "name": item["name"],
+        "item_ref": item["item_ref"],
         "make": item["make"],
         "model": item["model"],
         "serial_number": item["serial_number"],
@@ -67,17 +67,31 @@ def list_items():
     )
 
 
+def _new_item_form(form, errors, status_code=200):
+    suggestion = items.next_item_ref(get_db(), date.today().isoformat())
+    return (
+        render_template(
+            "items/form.html", form=form, errors=errors, item=None, suggestion=suggestion
+        ),
+        status_code,
+    )
+
+
 @bp.route("/items/new", methods=("GET", "POST"))
 def new_item():
     if request.method == "POST":
         values, errors = items.validate_item_form(request.form)
         if not errors:
-            item_id = items.create_item(get_db(), g.user["id"], values)
-            flash("Item added.", "success")
-            return redirect(url_for("items.show_item", item_id=item_id))
-        return render_template("items/form.html", form=request.form, errors=errors, item=None), 400
+            try:
+                item_id = items.create_item(get_db(), g.user["id"], values)
+            except ValueError as error:
+                errors["item_ref"] = str(error)
+            else:
+                flash("Item added.", "success")
+                return redirect(url_for("items.show_item", item_id=item_id))
+        return _new_item_form(request.form, errors, 400)
     form = {"acquired_on": date.today().isoformat(), "purchase": "0.00", "fees": "0.00"}
-    return render_template("items/form.html", form=form, errors={}, item=None)
+    return _new_item_form(form, {})
 
 
 @bp.route("/items/<int:item_id>")
@@ -106,11 +120,15 @@ def edit_item(item_id: int):
     item = _get_item_or_404(item_id)
     is_sold = item["status"] == "sold"
     if request.method == "POST":
-        values, errors = items.validate_item_form(request.form, is_sold=is_sold)
+        values, errors = items.validate_item_form(request.form, is_sold=is_sold, creating=False)
         if not errors:
-            items.update_item(get_db(), g.user["id"], item_id, values)
-            flash("Item updated.", "success")
-            return redirect(url_for("items.show_item", item_id=item_id))
+            try:
+                items.update_item(get_db(), g.user["id"], item_id, values)
+            except ValueError as error:
+                errors["item_ref"] = str(error)
+            else:
+                flash("Item updated.", "success")
+                return redirect(url_for("items.show_item", item_id=item_id))
         return (
             render_template("items/form.html", form=request.form, errors=errors, item=item),
             400,
