@@ -58,7 +58,9 @@ def validate_item_form(form, is_sold: bool = False) -> tuple[dict, dict]:
         "name": _text(form, "name", "a name", 120, errors, required=True),
         "make": _text(form, "make", "make", 80, errors),
         "model": _text(form, "model", "model", 80, errors),
+        "serial_number": _text(form, "serial_number", "serial number", 80, errors),
         "fault": _text(form, "fault", "fault", 2000, errors),
+        "seal_details": _text(form, "seal_details", "seal details", 2000, errors),
     }
     for field, key in (("purchase", "purchase_pence"), ("fees", "fees_pence")):
         try:
@@ -86,13 +88,16 @@ def validate_item_form(form, is_sold: bool = False) -> tuple[dict, dict]:
 
 def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
     cursor = db.execute(
-        "INSERT INTO items (name, make, model, fault, purchase_pence, fees_pence,"
-        " acquired_on, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO items (name, make, model, serial_number, fault, seal_details,"
+        " purchase_pence, fees_pence, acquired_on, created_by)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             values["name"],
             values["make"],
             values["model"],
+            values.get("serial_number", ""),
             values["fault"],
+            values.get("seal_details", ""),
             values["purchase_pence"],
             values["fees_pence"],
             values["acquired_on"],
@@ -124,28 +129,49 @@ def count_by_status(db: sqlite3.Connection) -> dict[str, int]:
     return counts
 
 
+# The fields an edit can change, so the activity log can say which ones were.
+_EDITABLE_FIELDS = (
+    "name",
+    "make",
+    "model",
+    "serial_number",
+    "fault",
+    "seal_details",
+    "purchase_pence",
+    "fees_pence",
+    "acquired_on",
+    "sale_pence",
+    "sold_on",
+)
+
+
 def update_item(db: sqlite3.Connection, user_id: int, item_id: int, values: dict) -> None:
-    sale = values.get("sale_pence")
-    sold_on = values.get("sold_on")
+    before = get_item(db, item_id)
     db.execute(
-        "UPDATE items SET name = ?, make = ?, model = ?, fault = ?, purchase_pence = ?,"
-        " fees_pence = ?, acquired_on = ?,"
+        "UPDATE items SET name = ?, make = ?, model = ?, serial_number = ?, fault = ?,"
+        " seal_details = ?, purchase_pence = ?, fees_pence = ?, acquired_on = ?,"
         " sale_pence = COALESCE(?, sale_pence), sold_on = COALESCE(?, sold_on),"
         " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
         (
             values["name"],
             values["make"],
             values["model"],
+            values["serial_number"],
             values["fault"],
+            values["seal_details"],
             values["purchase_pence"],
             values["fees_pence"],
             values["acquired_on"],
-            sale,
-            sold_on,
+            values.get("sale_pence"),
+            values.get("sold_on"),
             item_id,
         ),
     )
-    activity.record(db, user_id, "item_updated", item_code(item_id))
+    changed = [
+        field for field in _EDITABLE_FIELDS if field in values and values[field] != before[field]
+    ]
+    detail = ", ".join(changed) if changed else "no changes"
+    activity.record(db, user_id, "item_updated", f"{item_code(item_id)}: {detail}")
     db.commit()
 
 
@@ -170,6 +196,8 @@ def change_status(
     current = item["status"]
     if current != expected_from:
         raise ValueError("Someone else has changed this item. Check its new status and try again.")
+    if new_status == current:
+        raise ValueError(f"The item is already {status.LABELS[current]}.")
     if not status.can_move(current, new_status):
         raise ValueError(
             f"An item cannot move from {status.LABELS[current]} to "

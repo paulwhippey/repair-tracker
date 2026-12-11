@@ -1,29 +1,28 @@
 name: CI
 
-# Runs on every push to main and on every pull request
+# Runs on every push to main and on every pull request.
 on:
   push:
     branches: [main]
   pull_request:
 
-# Least privilege: the workflow can only read the repo
+# Least privilege: the workflow can only read the repository.
 permissions:
   contents: read
 
-# Cancel an older run on the same branch when a newer commit arrives
+# Cancel an older run on the same branch when a newer commit arrives.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Jobs start
 jobs:
   test:
     name: Tests
-    # Ubuntu 24.04 defaults with Python 3.12. This will need to be matched to the live hosts' version
+    # Ubuntu 24.04 ships Python 3.12. Keep this in step with the Ubuntu version on the host.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # Actions are pinned to a full commit hash, not a tag, because tags can be moved
+      # Actions are pinned to a full commit hash, not a tag, because tags can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -37,21 +36,23 @@ jobs:
         run: |
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Run Tests
+      - name: Run tests
         run: |
-          # pytest exists with code 5 when it finds no tests. That is allowed until the
-          # first tests exist. Remove this exception once tests are in place
+          # pytest exits with code 5 when it finds no tests. That is allowed until the
+          # first tests exist. Remove this exception once tests/ has content.
           set +e
+          # python -m pytest puts the repository root on the import path, so the tests can
+          # always find the repair_tracker package, wherever pytest's settings are read from.
           python -m pytest
           code=$?
           if [ "$code" -eq 5 ]; then
-            echo "::NOTICE:: No tests collected yet"
+            echo "::notice::No tests collected yet"
             exit 0
           fi
           exit "$code"
 
   lint:
-    name: lint
+    name: Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -90,28 +91,28 @@ jobs:
       - name: Install tools
         run: pip install -r requirements-dev.txt
 
-      - name: Bandit (looks for risky Python patterns)
+      - name: Bandit (risky Python patterns)
         run: bandit -r . -c pyproject.toml -q
 
-      - name: pip-audit (known vulns in dependencies)
+      - name: pip-audit (known vulnerabilities in dependencies)
         run: pip-audit -r requirements.txt
 
   shell:
     name: Shell script checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: ShellCheck
-        # ShellCheck is pre-installed on the runner. Passes when there are no scripts yet
+        # ShellCheck is preinstalled on the runner. Passes when there are no scripts yet.
         run: find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 -r shellcheck
 
   secrets:
-    name: Secrets scan
-    # Scans commits in a pull request. Work through all pull requests so every change is checked
+    name: Secret scan
+    # Scans the commits in a pull request. Work through pull requests so every change is checked.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -121,7 +122,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Trufflehog
+      - name: TruffleHog
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           path: ./

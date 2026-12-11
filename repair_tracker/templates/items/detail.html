@@ -9,6 +9,7 @@
 <dl class="details">
   <dt>Make</dt><dd>{{ item['make'] or '-' }}</dd>
   <dt>Model</dt><dd>{{ item['model'] or '-' }}</dd>
+  <dt>Serial number</dt><dd>{{ item['serial_number'] or '-' }}</dd>
   <dt>Fault</dt><dd class="text">{{ item['fault'] or '-' }}</dd>
   <dt>Acquired</dt><dd>{{ item['acquired_on'] }}</dd>
   <dt>Purchase price</dt><dd>{{ item['purchase_pence']|pounds }}</dd>
@@ -21,20 +22,29 @@
   {% endif %}
 </dl>
 
+<h2>Repair seal</h2>
+<p class="text">{{ item['seal_details'] or 'No seal details recorded.' }}</p>
+
 {% if next_statuses %}
 <h2>Change status</h2>
-{% for next in next_statuses %}
 <form class="inline" method="post" action="{{ url_for('items.change_status', item_id=item['id']) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="from_status" value="{{ item['status'] }}">
-  <input type="hidden" name="new_status" value="{{ next }}">
-  {% if next == 'sold' %}
-  <label>Sale price (£) <input name="sale" inputmode="decimal" required></label>
-  <label>Date sold <input name="sold_on" type="date" value="{{ today }}" required></label>
+  <label>Status
+    <select name="new_status">
+      <option value="{{ item['status'] }}" selected>{{ item['status']|status_label }} (current)</option>
+      {% for next in next_statuses %}
+      <option value="{{ next }}">{{ next|status_label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% if 'sold' in next_statuses %}
+  <label>Sale price (£) <input name="sale" inputmode="decimal" size="8"></label>
+  <label>Date sold <input name="sold_on" type="date" value="{{ today }}"></label>
+  <small>The sale price and date are only used if you choose Sold.</small>
   {% endif %}
-  <button type="submit">Move to {{ next|status_label }}</button>
+  <button type="submit">Change status</button>
 </form>
-{% endfor %}
 {% endif %}
 
 <h2>Parts used</h2>
