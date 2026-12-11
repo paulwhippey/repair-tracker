@@ -1,18 +1,23 @@
 erDiagram
   USERS ||--o{ ITEMS : "creates"
   USERS ||--o{ ACTIVITY : "performs"
+  USERS ||--o{ NOTES : "writes"
+  USERS ||--o{ STOCK_MOVEMENTS : "makes"
   ITEMS ||--o{ NOTES : "has"
   ITEMS ||--o{ PHOTOS : "has"
   ITEMS ||--o{ PARTS_USED : "consumes"
+  ITEMS ||--o{ STOCK_MOVEMENTS : "causes"
   COMPONENTS ||--o{ PARTS_USED : "used in"
   COMPONENTS ||--o{ STOCK_MOVEMENTS : "changes"
-  DOCUMENTS ||--o{ DOC_LINKS : "linked by"
-  ITEMS ||--o{ DOC_LINKS : "references"
-  COMPONENTS ||--o{ DOC_LINKS : "references"
+  DOCUMENTS ||--o{ DOCUMENT_LINKS : "linked by"
+  DOCUMENTS ||--o{ NOTES : "mentioned in"
+  ITEMS ||--o{ DOCUMENT_LINKS : "references"
+  COMPONENTS ||--o{ DOCUMENT_LINKS : "references"
   USERS {
     int id PK
-    text username
-    text password_hash
+    text username "unique, ignores case"
+    text password_hash "scrypt"
+    text created_at
   }
   ITEMS {
     int id PK
@@ -20,68 +25,87 @@ erDiagram
     text make
     text model
     text fault
-    text status
+    text status "one of seven"
     int purchase_pence
     int fees_pence
-    int sale_pence
-    date acquired_on
-    date sold_on
+    int sale_pence "set when sold"
+    text acquired_on
+    text sold_on "set when sold"
+    int created_by FK
   }
   NOTES {
     int id PK
     int item_id FK
     int user_id FK
+    text kind "note, status, parts or document"
     text body
-    datetime created_at
+    int document_id FK "document entries only"
+    int page "document entries only"
+    text created_at
   }
   PHOTOS {
     int id PK
     int item_id FK
-    text filename
+    int user_id FK
+    text sha256 "names the file on disk"
+    text ext
+    text mime
+    int size_bytes
   }
   COMPONENTS {
     int id PK
-    text part_number
+    text part_number "unique, ignores case"
     text description
     text package
     text location
-    int quantity
-    int min_quantity
+    int quantity "never below zero"
+    int min_quantity "reorder level"
     int avg_cost_pence
   }
   PARTS_USED {
     int id PK
     int item_id FK
     int component_id FK
+    int user_id FK
     int qty
-    int unit_cost_pence
+    int unit_cost_pence "copied at time of use"
   }
   STOCK_MOVEMENTS {
     int id PK
     int component_id FK
     int user_id FK
-    int change
-    text reason
-    datetime created_at
+    int item_id FK "when used on a repair"
+    int change "plus or minus"
+    text reason "opening, received, used, returned, adjustment"
+    int unit_cost_pence
+    text note
   }
   DOCUMENTS {
     int id PK
     text title
-    text tags
-    text filename
-    text sha256
+    text tags "lower case, comma separated"
+    text sha256 "unique, names the file on disk"
+    int size_bytes
+    int uploaded_by FK
   }
-  DOC_LINKS {
+  DOCUMENT_LINKS {
     int id PK
     int document_id FK
-    int item_id FK
+    int item_id FK "item or component, not both"
     int component_id FK
-    int page
+    int page "optional"
+    text note
+    int user_id FK
   }
   ACTIVITY {
     int id PK
     int user_id FK
     text action
     text target
-    datetime created_at
+    text created_at
+  }
+  LOGIN_FAILURES {
+    int id PK
+    text username
+    text attempted_at
   }

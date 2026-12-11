@@ -34,7 +34,14 @@ Decisions in the model:
 - `parts_used` stores the unit cost at the time of use. Changing a component's average cost later does not alter the profit on past repairs.
 - Component quantity is kept as a column for speed, and every change also writes a `stock_movements` row. The movements are the history, and the column should always equal their sum. A check command compares the two.
 - `activity` records who did what and when, for the "who did the work" requirement.
-- Documents are stored once and identified by checksum. `doc_links` connects a document to an item or a component, with an optional page number.
+- Stock can never go below zero. The database refuses it as well as the code, so a bug cannot create negative stock.
+- Unit costs are held to whole pence. A part that costs under a penny is held as 0p or 1p, which is a known limit and a small error on a repair worth several pounds.
+- Parts can only be added to or removed from an item until it is sold or scrapped, so the profit recorded for a finished item cannot change afterwards. A part added by mistake is removed, which returns it to stock and writes a "returned" movement.
+- Returned parts go back at the cost they were used at, and the component's average cost does not change. This is a small simplification.
+- The repair log (`notes`) is never edited or deleted. Entries have a kind: a person's note, an automatic status entry, an automatic parts entry, or a document entry that links to a library document and page.
+- The database also enforces the main rules itself with CHECK constraints: a sold item must have a sale price and date, statuses and reasons must be from the allowed lists, and money and quantities cannot be negative.
+- Schema changes are numbered SQL files in `repair_tracker/migrations/`. Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over, as migrations 0003 and 0004 do for `notes`.
+- Documents are stored once and identified by checksum, so the same PDF uploaded twice is one library entry. `document_links` connects a document to an item or a component, with an optional page number and a short note. A link points at one or the other, never both, and the same document, target and page cannot be linked twice.
 
 ### Item status flow
 
@@ -46,7 +53,17 @@ Decisions in the model:
 
 ![Use a part](images/use-part-sequence.png)
 
-All the steps run in one database transaction. If the stock is too low, nothing changes and the user sees an error. This is the main place where the design protects data consistency, and it is a good place to write the first tests.
+All the steps run in one database transaction that takes the write lock first (`BEGIN IMMEDIATE`). Taking the stock is a single statement that only succeeds if enough is held, so two people reaching for the last part at the same moment cannot both get it. If the stock is too low, nothing changes and the user sees an error. A test runs two connections against each other to check this.
+
+### Documents
+
+![Document upload and viewing](images/document-upload-sequence.png)
+
+- The library holds PDFs only, up to 50 MB each. A file is accepted if it starts with the PDF header. It is stored under a name made from the hash of its contents, so the name a user gave it never reaches the disk.
+- Each document has a title and tags. Tags are lower case and comma separated, and the library can be filtered by one tag. Full-text search arrives in phase 5.
+- A document opens in the browser's built-in PDF viewer, optionally at a page using the `#page=N` link fragment. Desktop Chrome and Firefox honour it. Some mobile browsers, including Safari on iPhone, may ignore it, so the page number is also shown as text beside the link.
+- Documents are linked from an item or a component, and each link can carry a page number and a note, for example "power supply, page 12". Linking a document to an item also adds an entry to the repair log with a link to it.
+- The PDF is served only to signed-in users, with `X-Content-Type-Options: nosniff` and a content security policy that allows nothing. The policy does not use the `sandbox` option, because Chrome's PDF viewer refuses to run inside a sandboxed document. PDFs can contain scripts, and the browser's viewer is what contains them, so only upload files you trust.
 
 ### Labels and scanning
 
@@ -65,8 +82,6 @@ The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM
 - The printer is paired with the host once, using the host's Bluetooth tools. The app runs as its own unprivileged user. Pairing needs an administrator, and printing is expected to work without root, as described by the project. Test this on the host.
 - Printing is an optional phase. The rest of the app works without it.
 
-Repo describing this is here: [merlinschumacher GitHub repo](https://github.com/merlinschumacher/nelko-p21-print)
-
 ### Search
 
 SQLite full-text search (FTS5) across item make, model, fault, notes and component part numbers. Documents are searched by title and tags.
@@ -76,14 +91,15 @@ SQLite full-text search (FTS5) across item make, model, fault, notes and compone
 | Threat | Control |
 |---|---|
 | Visitor on wifi reaches the host | Guest wifi on the router. Host firewall allows the app port only from the home network |
-| Password guessing | Hashed passwords (scrypt or Argon2), login rate limiting, session timeout |
-| Forged requests | CSRF token on every form |
-| Malicious upload | Allow only PDF and common image types, check the file header, size limit, store outside the web root, serve with a safe content type |
+| Password guessing | Salted scrypt hashes, an account locks for 15 minutes after 5 failed logins, an unknown username gets the same message and timing as a wrong password, 8-hour session |
+| Forged requests | CSRF token on every POST, checked for all routes by one test, and a session cookie marked HttpOnly and SameSite=Lax |
+| A page left without a login check | The items, stock and documents pages check for a login in one place, and a test visits every route to confirm it |
+| Malicious upload | Allow only JPEG, PNG, WebP and PDF, check the file header, size limits, store outside the web root under a hash name, serve only to signed-in users with a safe content type and `nosniff` |
 | SQL injection | Parameterised queries only |
 | Script injection | Jinja auto-escaping, a strict content security policy |
 | App compromise | Own unprivileged user, no shell, systemd sandboxing (`NoNewPrivileges`, `ProtectSystem=strict`, limited write paths) |
 | SSH attack | Key-only SSH, root login off, allowed only from the user's computer |
-| Eavesdropping on the network | HTTPS in phase 2. Until then the app is on the home network only |
+| Eavesdropping on the network | HTTPS in phase 9. Until then the app is on the home network only |
 | Supply chain | Few dependencies, apt packages where available, hash-pinned PyPI packages, no npm, manual updates |
 | Unpatched system | `unattended-upgrades` for Ubuntu security fixes |
 | Bluetooth printer | The P21 pairs without a PIN, so only a person in physical range could connect to it. The host's Bluetooth is not left discoverable, and the app only sends label print commands |
@@ -93,7 +109,7 @@ Residual risk: someone with root access to the host can read everything while it
 
 ## 6. Deployment
 
-- Hardware: Beelink SER3 mini PC with built-in Bluetooth, to be verified on the host.
+- Hardware: Intel NUC5i3RYK with 8 GB RAM and a 111.8 GB SSD. Ubuntu 24.04.5 LTS, Python 3.12.3. Built-in Bluetooth is visible to `bluetoothctl`. The CMOS battery has been replaced.
 - Folder on the host: `/opt/repair-tracker` for code, `/var/lib/repair-tracker` for the database and uploads.
 - `install.sh` creates the app user, a Python virtual environment, the database, the systemd units, the firewall rules and the backup timer. It asks before changing anything outside the app's folders.
 - `repair-tracker.service` starts the app after the network is up and restarts it on failure.
@@ -115,8 +131,11 @@ Residual risk: someone with root access to the host can read everything while it
 ## 8. Testing
 
 - Unit tests for money calculations, stock deduction (including the "not enough stock" case), status changes and search.
-- A test that confirms component quantity equals the sum of its stock movements.
-- Login, CSRF and upload tests, including rejected file types.
+- A test that confirms component quantity equals the sum of its stock movements, and that the `check-stock` command finds books that have been edited by hand.
+- A concurrency test, with two connections racing for the last part.
+- A migration test that upgrades a database that already holds data.
+- Login, CSRF and upload tests, including rejected file types. A test walks every route in the app to check that each needs a login and each POST needs a CSRF token.
+- The tests run in GitHub Actions on every pull request, with lint, `bandit`, `pip-audit`, `shellcheck` and a secret scan.
 - A backup and restore test on a scratch folder.
 - Manual checks on an iPhone and an Android phone for the QR labels, and a printed test label on the P21.
 
@@ -134,18 +153,37 @@ Residual risk: someone with root access to the host can read everything while it
 | 8 | Direct label printing over Bluetooth (optional) | Sockets, binary protocols, hardware integration |
 | 9 | HTTPS with Caddy and in-app scanning | TLS, certificate authorities, browser security rules |
 
-Phases 1 to 7 give a working first version on plain HTTP over the home network. Phase 8 adds optional direct label printing. Phase 9 adds the camera scanner.
+Phases 1 to 4 are built. Phases 1 to 7 give a working first version on plain HTTP over the home network. Phase 8 adds optional direct label printing. Phase 9 adds the camera scanner.
+
+### Code layout
+
+| File | Job |
+|---|---|
+| `repair_tracker/__init__.py` | Creates the app, loads the secret key, runs migrations, sets security headers |
+| `db.py` | Connections, migrations and `write_transaction` |
+| `auth.py`, `csrf.py`, `users.py` | Login, lockout, CSRF tokens, creating users |
+| `items.py`, `status.py`, `images.py` | Item rules, the status flow, photo checks and storage |
+| `documents.py` | The PDF library, tags and document links |
+| `stock.py`, `money.py`, `profit.py` | Stock rules, money in pence, profit |
+| `views_*.py`, `main.py` | Web pages. They read the form, call the rules and show the result |
+| `cli.py` | `create-user` and `check-stock` commands |
+
+The rules live in the modules without `views` in their name. This keeps them testable without a web request.
 
 ## 10. Risks and open items
 
 | Item | Note |
 |---|---|
 | Label size and resolution | The 96 x 320 pixel size and 203 dpi come from a community project, not Nelko. Print one test label before a batch |
-| Ubuntu version | Check on the host before choosing apt package versions |
+| Ubuntu version | Confirmed as 24.04.5 LTS with Python 3.12.3, the same as the CI runner. Check apt package versions against this release |
 | 14 mm label height | A QR code this small needs a short address and a good print. Test scanning from both phones |
 | iPhone trust for a local CA | Needs an extra step to turn on full trust. Document it in the README |
 | USB stick failure | A single stick can fail. Use the second stick and test restores |
 | Stick passphrase | Decide where the recovery passphrase is stored |
 | Unofficial printer protocol | It was reverse engineered and may break if Nelko changes the firmware. Image download stays as the fallback |
 | Single Bluetooth connection | The printer accepts one link at a time. If the phone's Nelko app is connected, the host cannot print |
-| Bluetooth on the host | Check the SER3's adapter works under Ubuntu before building phase 8 |
+| Bluetooth on the host | The controller is visible. Confirm it can pair with and print to the P21 in phase 8 |
+| iPhone photos | Photos in HEIC format are refused. Safari usually converts to JPEG when uploading through a form, but this has not been tested |
+| PDF viewing in browsers | Check the built-in viewer on desktop Chrome, Firefox and the phones, including opening at a page |
+| No deletion of photos or documents | A mistaken upload stays. Deleting needs a check that nothing else uses the file |
+| Waiting for parts to scrapped | The status flow does not allow it. An item given up on while waiting cannot be scrapped. Adding the move is a small change |
