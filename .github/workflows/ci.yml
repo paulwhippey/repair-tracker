@@ -42,7 +42,7 @@ jobs:
           # pytest exists with code 5 when it finds no tests. That is allowed until the
           # first tests exist. Remove this exception once tests are in place
           set +e
-          pytest
+          python -m pytest
           code=$?
           if [ "$code" -eq 5 ]; then
             echo "::NOTICE:: No tests collected yet"
