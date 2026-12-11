@@ -182,3 +182,62 @@ def test_valid_form_is_cleaned():
 def test_form_errors_name_the_field(overrides, field):
     _, errors = items.validate_item_form(form(**overrides))
     assert field in errors
+
+
+def test_serial_and_seal_are_stored_and_default_to_empty(db, uid):
+    plain = make_item(db, uid)
+    sealed = make_item(db, uid, serial_number="SN1", seal_details="Sticker 0042")
+    assert (
+        items.get_item(db, plain)["serial_number"],
+        items.get_item(db, plain)["seal_details"],
+    ) == ("", "")
+    assert (
+        items.get_item(db, sealed)["serial_number"],
+        items.get_item(db, sealed)["seal_details"],
+    ) == ("SN1", "Sticker 0042")
+
+
+def test_activity_log_says_which_fields_an_edit_changed(db, uid):
+    item_id = make_item(db, uid, serial_number="SN1", seal_details="Sticker 0042")
+    values, _ = items.validate_item_form(
+        {
+            "name": "Marantz 2270",
+            "make": "Marantz",
+            "model": "2270",
+            "fault": "No sound on left channel",
+            "purchase": "50.00",
+            "fees": "0",
+            "acquired_on": "2026-12-01",
+            "serial_number": "SN1",
+            "seal_details": "Sticker 0099 replaced",
+        }
+    )
+    items.update_item(db, uid, item_id, values)
+    target = db.execute("SELECT target FROM activity WHERE action = 'item_updated'").fetchone()[0]
+    assert target == "R-0001: seal_details"
+
+
+def test_an_edit_that_changes_nothing_says_so(db, uid):
+    item_id = make_item(db, uid)
+    item = items.get_item(db, item_id)
+    values, _ = items.validate_item_form(
+        {
+            "name": item["name"],
+            "make": item["make"],
+            "model": item["model"],
+            "fault": item["fault"],
+            "purchase": "50.00",
+            "fees": "0",
+            "acquired_on": item["acquired_on"],
+        }
+    )
+    items.update_item(db, uid, item_id, values)
+    target = db.execute("SELECT target FROM activity WHERE action = 'item_updated'").fetchone()[0]
+    assert target == "R-0001: no changes"
+
+
+def test_moving_to_the_status_it_already_has_is_refused(db, uid):
+    item_id = make_item(db, uid)
+    with pytest.raises(ValueError, match="already Acquired"):
+        items.change_status(db, uid, item_id, "acquired", expected_from="acquired")
+    assert items.list_notes(db, item_id) == []

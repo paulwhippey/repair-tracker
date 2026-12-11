@@ -36,6 +36,8 @@ Decisions in the model:
 - `activity` records who did what and when, for the "who did the work" requirement.
 - Stock can never go below zero. The database refuses it as well as the code, so a bug cannot create negative stock.
 - Unit costs are held to whole pence. A part that costs under a penny is held as 0p or 1p, which is a known limit and a small error on a repair worth several pounds.
+- Each item has a serial number and a free text `seal_details` field describing the repair seal. Both can be edited at any time, including after the sale, and the activity log records which fields an edit changed and who made it, though not the old text. If the old text matters, the change should be copied into a repair log entry too.
+- The status is changed from a drop-down that shows the current status and offers only the moves the flow allows. The sale price and date fields appear when Sold is one of the choices.
 - Parts can only be added to or removed from an item until it is sold or scrapped, so the profit recorded for a finished item cannot change afterwards. A part added by mistake is removed, which returns it to stock and writes a "returned" movement.
 - Returned parts go back at the cost they were used at, and the component's average cost does not change. This is a small simplification.
 - The repair log (`notes`) is never edited or deleted. Entries have a kind: a person's note, an automatic status entry, an automatic parts entry, or a document entry that links to a library document and page.

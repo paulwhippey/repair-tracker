@@ -12,7 +12,7 @@ def test_migrations_apply_once(app):
 
 def test_migration_is_recorded(db):
     versions = [r["version"] for r in db.execute("SELECT version FROM schema_migrations")]
-    assert versions == ["0001", "0002", "0003", "0004"]
+    assert versions == ["0001", "0002", "0003", "0004", "0005"]
 
 
 def test_database_uses_wal_mode(db):
@@ -82,7 +82,7 @@ def test_upgrading_to_documents_keeps_the_repair_log(tmp_path):
     conn.commit()
     conn.close()
 
-    assert db.migrate(path) == ["0004"]
+    assert db.migrate(path, target="0004") == ["0004"]
 
     conn = db.connect(path)
     rows = conn.execute("SELECT kind, body, document_id, page FROM notes ORDER BY id").fetchall()
@@ -117,3 +117,30 @@ def test_a_document_link_must_point_at_exactly_one_thing(db):
                 " VALUES (1, ?, ?, 1)",
                 (item_id, component_id),
             )
+
+
+def test_upgrading_gives_existing_items_empty_serial_and_seal(tmp_path):
+    from repair_tracker import users
+
+    path = str(tmp_path / "old.db")
+    db.migrate(path, target="0004")
+    conn = db.connect(path)
+    user_id = users.create_user(conn, "alice", "correct horse battery")
+    conn.execute(
+        "INSERT INTO items (name, fault, acquired_on, created_by)"
+        " VALUES ('Radio', 'Dead', '2026-12-01', ?)",
+        (user_id,),
+    )
+    conn.commit()
+    conn.close()
+
+    assert db.migrate(path) == ["0005"]
+
+    conn = db.connect(path)
+    row = conn.execute("SELECT name, fault, serial_number, seal_details FROM items").fetchone()
+    assert tuple(row) == ("Radio", "Dead", "", "")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE items SET serial_number = ?", ("x" * 81,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE items SET seal_details = ?", ("x" * 2001,))
+    conn.close()

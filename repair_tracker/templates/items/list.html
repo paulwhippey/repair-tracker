@@ -11,13 +11,14 @@
 </p>
 {% if rows %}
 <table>
-  <thead><tr><th>Code</th><th>Item</th><th>Make and model</th><th>Status</th><th>Acquired</th></tr></thead>
+  <thead><tr><th>Code</th><th>Item</th><th>Make and model</th><th>Serial number</th><th>Status</th><th>Acquired</th></tr></thead>
   <tbody>
   {% for row in rows %}
   <tr>
     <td><a href="{{ url_for('items.show_item', item_id=row['id']) }}">{{ item_code(row['id']) }}</a></td>
     <td>{{ row['name'] }}</td>
     <td>{{ row['make'] }} {{ row['model'] }}</td>
+    <td>{{ row['serial_number'] }}</td>
     <td><span class="badge {{ row['status'] }}">{{ row['status']|status_label }}</span></td>
     <td>{{ row['acquired_on'] }}</td>
   </tr>

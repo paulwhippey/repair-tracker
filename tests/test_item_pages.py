@@ -139,11 +139,181 @@ def test_edit_form_is_filled_in(signed_in):
 # --- status ---------------------------------------------------------------------------
 
 
-def test_status_buttons_offer_only_allowed_moves(signed_in):
+def status_options(html):
+    """The choices in the status drop-down, as (value, selected) pairs."""
+    select = re.search(r'<select name="new_status">(.*?)</select>', html, re.S).group(1)
+    return re.findall(r'<option value="(\w+)"( selected)?>', select)
+
+
+def test_status_dropdown_shows_current_status_and_only_allowed_moves(signed_in):
     item_id = add_item(signed_in)
-    page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
-    assert "Move to Diagnosing" in page
-    assert "Move to Sold" not in page
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert status_options(html) == [("acquired", " selected"), ("diagnosing", "")]
+    assert "Acquired (current)" in html
+    assert 'name="sale"' not in html  # the sale fields only appear when Sold is a choice
+
+
+def test_sale_fields_appear_once_sold_is_a_choice(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        post(signed_in, url, {"from_status": current, "new_status": new})
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert status_options(html) == [("listed", " selected"), ("sold", "")]
+    assert 'name="sale"' in html
+
+
+def test_choosing_the_current_status_changes_nothing(signed_in):
+    item_id = add_item(signed_in)
+    response = post(
+        signed_in,
+        f"/items/{item_id}/status",
+        {"from_status": "acquired", "new_status": "acquired"},
+        follow_redirects=True,
+    )
+    assert "The item is already Acquired." in response.get_data(as_text=True)
+    assert "Status changed" not in response.get_data(as_text=True)
+
+
+def test_choosing_sold_without_a_price_asks_for_one(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        post(signed_in, url, {"from_status": current, "new_status": new})
+    response = post(
+        signed_in,
+        url,
+        {"from_status": "listed", "new_status": "sold", "sale": "", "sold_on": "2026-12-10"},
+        follow_redirects=True,
+    )
+    assert "Enter an amount in pounds" in response.get_data(as_text=True)
+    assert "Listed (current)" in response.get_data(as_text=True)
+
+
+def test_no_status_form_once_an_item_is_sold(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        post(signed_in, url, {"from_status": current, "new_status": new})
+    post(
+        signed_in,
+        url,
+        {"from_status": "listed", "new_status": "sold", "sale": "50", "sold_on": "2026-12-10"},
+    )
+    assert "Change status" not in signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+
+
+# --- serial number and repair seal ----------------------------------------------------
+
+
+def test_serial_number_and_seal_details_are_saved_and_shown(signed_in):
+    item_id = add_item(
+        signed_in, serial_number="SN-12345", seal_details="Sticker no. 0042 over the rear screw"
+    )
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "SN-12345" in html
+    assert "Sticker no. 0042 over the rear screw" in html
+    assert "SN-12345" in signed_in.get("/items").get_data(as_text=True)
+
+
+def test_item_without_a_seal_says_so(signed_in):
+    item_id = add_item(signed_in)
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "No seal details recorded." in html
+
+
+def test_serial_and_seal_can_be_edited_and_are_prefilled(signed_in):
+    item_id = add_item(signed_in, serial_number="OLD", seal_details="old seal")
+    form = signed_in.get(f"/items/{item_id}/edit").get_data(as_text=True)
+    assert 'value="OLD"' in form
+    assert "old seal</textarea>" in form
+    post(
+        signed_in,
+        f"/items/{item_id}/edit",
+        {
+            "name": "Marantz 2270",
+            "make": "Marantz",
+            "model": "2270",
+            "fault": "No sound",
+            "purchase": "50",
+            "fees": "0",
+            "acquired_on": "2026-12-01",
+            "serial_number": "NEW-1",
+            "seal_details": "new seal, blue sticker",
+        },
+    )
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "NEW-1" in html and "new seal, blue sticker" in html
+    assert "OLD" not in html
+
+
+def test_seal_details_can_be_edited_on_a_sold_item(signed_in):
+    item_id = add_item(signed_in)
+    url = f"/items/{item_id}/status"
+    for current, new in [
+        ("acquired", "diagnosing"),
+        ("diagnosing", "repaired"),
+        ("repaired", "listed"),
+    ]:
+        post(signed_in, url, {"from_status": current, "new_status": new})
+    post(
+        signed_in,
+        url,
+        {"from_status": "listed", "new_status": "sold", "sale": "50", "sold_on": "2026-12-10"},
+    )
+    post(
+        signed_in,
+        f"/items/{item_id}/edit",
+        {
+            "name": "Marantz 2270",
+            "purchase": "50",
+            "fees": "0",
+            "acquired_on": "2026-12-01",
+            "sale": "50",
+            "sold_on": "2026-12-10",
+            "seal_details": "Sealed with sticker 0099 at sale",
+        },
+    )
+    assert "sticker 0099" in signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    ("field", "text", "message"),
+    [
+        ("serial_number", "x" * 81, "Serial number must be 80 characters or fewer."),
+        ("seal_details", "x" * 2001, "Seal details must be 2000 characters or fewer."),
+    ],
+)
+def test_too_long_serial_or_seal_is_refused(signed_in, field, text, message):
+    response = post(
+        signed_in,
+        "/items/new",
+        {"name": "Radio", "purchase": "1", "fees": "0", "acquired_on": "2026-12-01", field: text},
+    )
+    assert response.status_code == 400
+    assert message in response.get_data(as_text=True)
+
+
+def test_markup_in_serial_and_seal_is_shown_as_text(signed_in):
+    evil = "<script>alert(1)</script>"
+    item_id = add_item(signed_in, serial_number=evil, seal_details=evil)
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True) + signed_in.get(
+        "/items"
+    ).get_data(as_text=True)
+    assert evil not in html
+    assert "&lt;script&gt;" in html
 
 
 def test_status_change_through_the_page(signed_in):
@@ -181,7 +351,7 @@ def test_full_life_of_an_item_ends_in_a_sale(signed_in):
     )
     page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
     assert "£120.00 on 2026-12-10" in page
-    assert "Move to" not in page
+    assert "Change status" not in page
     # A sold item shows its sale details when edited.
     edit = signed_in.get(f"/items/{item_id}/edit").get_data(as_text=True)
     assert 'value="120.00"' in edit

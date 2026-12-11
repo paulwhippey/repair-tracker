@@ -15,9 +15,15 @@
   {{ field('name', 'Name', hint='For example: Marantz 2270 receiver') }}
   {{ field('make', 'Make') }}
   {{ field('model', 'Model') }}
+  {{ field('serial_number', 'Serial number') }}
   <label>Fault
     <textarea name="fault" rows="4">{{ form.get('fault', '') }}</textarea>
     {% if errors.get('fault') %}<span class="error">{{ errors['fault'] }}</span>{% endif %}
+  </label>
+  <label>Repair seal details
+    <textarea name="seal_details" rows="3">{{ form.get('seal_details', '') }}</textarea>
+    <small>For example: tamper-evident sticker no. 0042 over the rear left screw</small>
+    {% if errors.get('seal_details') %}<span class="error">{{ errors['seal_details'] }}</span>{% endif %}
   </label>
   {{ field('purchase', 'Purchase price (£)') }}
   {{ field('fees', 'Fees (£)', hint='Selling fees, postage and similar') }}
