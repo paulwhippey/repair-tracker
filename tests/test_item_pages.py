@@ -23,7 +23,6 @@ def post(client, url, data=None, page="/items/new", **kwargs):
 
 def add_item(client, **overrides):
     data = {
-        "name": "Marantz 2270",
         "make": "Marantz",
         "model": "2270",
         "fault": "No sound",
@@ -75,16 +74,17 @@ def test_every_post_needs_a_csrf_token(app, signed_in):
 def test_add_and_view_an_item(signed_in):
     item_id = add_item(signed_in)
     page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
-    assert "R-0001: Marantz 2270" in page
+    assert "202612010001: Marantz 2270" in page
+    assert "R-0001" in page  # the code is still shown
     assert "£50.00" in page
     assert "Acquired" in page
 
 
-def test_missing_name_shows_an_error_and_keeps_what_was_typed(signed_in):
-    response = post(signed_in, "/items/new", {"name": "", "make": "Sony", "purchase": "5"})
+def test_bad_item_id_shows_an_error_and_keeps_what_was_typed(signed_in):
+    response = post(signed_in, "/items/new", {"item_ref": "12345", "make": "Sony", "purchase": "5"})
     page = response.get_data(as_text=True)
     assert response.status_code == 400
-    assert "Enter a name." in page
+    assert "The Item ID is 12 digits" in page
     assert 'value="Sony"' in page
     assert "No items to show." in signed_in.get("/items").get_data(as_text=True)
 
@@ -95,8 +95,8 @@ def test_unknown_item_is_a_404(signed_in):
 
 
 def test_item_list_filters_by_status(signed_in):
-    first = add_item(signed_in, name="Radio one")
-    add_item(signed_in, name="Radio two")
+    first = add_item(signed_in, make="Radio one")
+    add_item(signed_in, make="Radio two")
     post(
         signed_in,
         f"/items/{first}/status",
@@ -114,7 +114,7 @@ def test_edit_an_item(signed_in):
         signed_in,
         f"/items/{item_id}/edit",
         {
-            "name": "Marantz 2270 receiver",
+            "item_ref": "202612010001",
             "make": "Marantz",
             "model": "2270",
             "fault": "Fixed",
@@ -125,7 +125,7 @@ def test_edit_an_item(signed_in):
     )
     assert response.status_code == 302
     page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
-    assert "Marantz 2270 receiver" in page
+    assert "Marantz 2270" in page
     assert "£55.50" in page
 
 
@@ -133,7 +133,7 @@ def test_edit_form_is_filled_in(signed_in):
     item_id = add_item(signed_in, purchase="12.5")
     page = signed_in.get(f"/items/{item_id}/edit").get_data(as_text=True)
     assert 'value="12.50"' in page
-    assert 'value="Marantz 2270"' in page
+    assert 'value="202612010001"' in page
 
 
 # --- status ---------------------------------------------------------------------------
@@ -243,7 +243,7 @@ def test_serial_and_seal_can_be_edited_and_are_prefilled(signed_in):
         signed_in,
         f"/items/{item_id}/edit",
         {
-            "name": "Marantz 2270",
+            "item_ref": "202612010001",
             "make": "Marantz",
             "model": "2270",
             "fault": "No sound",
@@ -277,7 +277,7 @@ def test_seal_details_can_be_edited_on_a_sold_item(signed_in):
         signed_in,
         f"/items/{item_id}/edit",
         {
-            "name": "Marantz 2270",
+            "item_ref": "202612010001",
             "purchase": "50",
             "fees": "0",
             "acquired_on": "2026-12-01",
@@ -300,7 +300,7 @@ def test_too_long_serial_or_seal_is_refused(signed_in, field, text, message):
     response = post(
         signed_in,
         "/items/new",
-        {"name": "Radio", "purchase": "1", "fees": "0", "acquired_on": "2026-12-01", field: text},
+        {"purchase": "1", "fees": "0", "acquired_on": "2026-12-01", field: text},
     )
     assert response.status_code == 400
     assert message in response.get_data(as_text=True)
@@ -393,7 +393,7 @@ def test_empty_note_is_refused(signed_in):
 
 def test_markup_in_notes_and_names_is_shown_as_text(signed_in):
     evil = "<script>alert(1)</script>"
-    item_id = add_item(signed_in, name=evil, fault=evil)
+    item_id = add_item(signed_in, make=evil, fault=evil)
     post(signed_in, f"/items/{item_id}/notes", {"body": evil})
     page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
     assert evil not in page
@@ -487,7 +487,7 @@ def test_too_many_photos_at_once_is_refused(signed_in):
 def test_the_same_photo_on_two_items_is_stored_once(signed_in, tmp_path):
     from io import BytesIO
 
-    first, second = add_item(signed_in), add_item(signed_in, name="Other")
+    first, second = add_item(signed_in), add_item(signed_in, make="Other")
     upload(signed_in, first, [(BytesIO(PNG), "a.png")])
     upload(signed_in, second, [(BytesIO(PNG), "b.png")])
     assert len(list((tmp_path / "uploads" / "photos").iterdir())) == 1
@@ -513,3 +513,65 @@ def test_times_are_shown_in_local_time(app):
     local_time = app.jinja_env.filters["local_time"]
     assert local_time("2026-01-15T12:00:00Z") == "15 Jan 2026, 12:00"  # winter: same as UTC
     assert local_time("2026-07-01T12:00:00Z") == "01 Jul 2026, 13:00"  # summer: one hour on
+
+
+# --- the Item ID on the pages ---------------------------------------------------------
+
+
+def page_text(client, url):
+    return client.get(url).get_data(as_text=True)
+
+
+def test_new_item_form_asks_for_an_item_id_not_a_name(signed_in):
+    from datetime import date
+
+    html = page_text(signed_in, "/items/new")
+    assert 'name="item_ref"' in html
+    assert 'name="name"' not in html
+    assert "Leave blank to use the next free number" in html
+    assert date.today().strftime("%Y%m%d") + "0001" in html  # the number it would use today
+
+
+def test_blank_item_id_takes_the_next_number_for_the_date(signed_in):
+    first = add_item(signed_in, acquired_on="2026-12-01")
+    second = add_item(signed_in, acquired_on="2026-12-01")
+    other_day = add_item(signed_in, acquired_on="2026-12-02")
+    assert "202612010001" in page_text(signed_in, f"/items/{first}")
+    assert "202612010002" in page_text(signed_in, f"/items/{second}")
+    assert "202612020001" in page_text(signed_in, f"/items/{other_day}")
+
+
+def test_item_id_typed_in_is_kept(signed_in):
+    item = add_item(signed_in, item_ref="201905120042")
+    assert "201905120042" in page_text(signed_in, f"/items/{item}")
+
+
+def test_duplicate_item_id_shows_an_error(signed_in):
+    add_item(signed_in, item_ref="202612010005")
+    response = post(
+        signed_in,
+        "/items/new",
+        {"item_ref": "202612010005", "purchase": "1", "fees": "0", "acquired_on": "2026-12-01"},
+    )
+    assert response.status_code == 400
+    assert "already used by R-0001" in response.get_data(as_text=True)
+
+
+def test_list_shows_item_id_and_code(signed_in):
+    add_item(signed_in)
+    html = page_text(signed_in, "/items")
+    assert "<th>Item ID</th>" in html
+    assert "202612010001" in html
+    assert "R-0001" in html
+
+
+def test_editing_the_item_id_needs_a_value_and_checks_for_clashes(signed_in):
+    add_item(signed_in)
+    second = add_item(signed_in)
+    base = {"purchase": "1", "fees": "0", "acquired_on": "2026-12-01"}
+    blank = post(signed_in, f"/items/{second}/edit", {**base, "item_ref": ""})
+    assert blank.status_code == 400
+    assert "Enter the Item ID." in blank.get_data(as_text=True)
+    clash = post(signed_in, f"/items/{second}/edit", {**base, "item_ref": "202612010001"})
+    assert clash.status_code == 400
+    assert "already used by R-0001" in clash.get_data(as_text=True)

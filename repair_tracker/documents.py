@@ -136,7 +136,7 @@ def _links(
     """Links for one item, component or document. Pass exactly one."""
     return db.execute(
         "SELECT document_links.*, documents.title, users.username,"
-        " items.name AS item_name, components.part_number"
+        " items.item_ref AS item_ref, components.part_number"
         " FROM document_links"
         " JOIN documents ON documents.id = document_links.document_id"
         " JOIN users ON users.id = document_links.user_id"

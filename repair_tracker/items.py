@@ -4,10 +4,12 @@ These functions hold the rules. The web pages in views_items.py only read the fo
 these and show the result, which keeps the rules easy to test without a web request.
 """
 
+import re
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 
 from . import activity, status
+from .db import write_transaction
 from .money import format_pence, parse_pounds
 
 MAX_NOTE_LENGTH = 5000
@@ -15,6 +17,45 @@ MAX_NOTE_LENGTH = 5000
 
 def item_code(item_id: int) -> str:
     return f"R-{item_id:04d}"
+
+
+def parse_item_ref(text: str) -> str:
+    """Check an Item ID, such as 202612110003. Raises ValueError if it is not valid."""
+    text = text.strip()
+    if not re.fullmatch(r"\d{12}", text):
+        raise ValueError("The Item ID is 12 digits: the date as YYYYMMDD, then a 4 digit number.")
+    try:
+        datetime.strptime(text[:8], "%Y%m%d")
+    except ValueError:
+        raise ValueError(
+            "The first 8 digits of the Item ID must be a real date (YYYYMMDD)."
+        ) from None
+    return text
+
+
+def next_item_ref(db: sqlite3.Connection, day: str) -> str:
+    """The next free Item ID for a date given as YYYY-MM-DD, such as 202612110004."""
+    prefix = day.replace("-", "")
+    last = db.execute(
+        "SELECT MAX(item_ref) FROM items WHERE substr(item_ref, 1, 8) = ?", (prefix,)
+    ).fetchone()[0]
+    number = int(last[8:]) + 1 if last else 1
+    if number > 9999:
+        raise ValueError("That date already has 9999 items. Use a different date acquired.")
+    return f"{prefix}{number:04d}"
+
+
+def _check_ref_is_free(db: sqlite3.Connection, ref: str, own_id: int = 0) -> None:
+    clash = db.execute(
+        "SELECT id FROM items WHERE item_ref = ? AND id <> ?", (ref, own_id)
+    ).fetchone()
+    if clash is not None:
+        raise ValueError(f"The Item ID {ref} is already used by {item_code(clash['id'])}.")
+
+
+def _name_for(values: dict, ref: str) -> str:
+    """The stored name is just make and model, or the Item ID if neither is given."""
+    return " ".join(part for part in (values["make"], values["model"]) if part) or ref
 
 
 def log_entry(
@@ -51,17 +92,28 @@ def _text(form, field: str, label: str, maximum: int, errors: dict, required: bo
     return value
 
 
-def validate_item_form(form, is_sold: bool = False) -> tuple[dict, dict]:
-    """Check the item form. Returns (clean values, errors by field name)."""
+def validate_item_form(form, is_sold: bool = False, creating: bool = True) -> tuple[dict, dict]:
+    """Check the item form. Returns (clean values, errors by field name).
+
+    When adding an item, a blank Item ID is allowed and means "use the next free one".
+    """
     errors: dict[str, str] = {}
     values: dict = {
-        "name": _text(form, "name", "a name", 120, errors, required=True),
+        "item_ref": None,
         "make": _text(form, "make", "make", 80, errors),
         "model": _text(form, "model", "model", 80, errors),
         "serial_number": _text(form, "serial_number", "serial number", 80, errors),
         "fault": _text(form, "fault", "fault", 2000, errors),
         "seal_details": _text(form, "seal_details", "seal details", 2000, errors),
     }
+    ref_text = form.get("item_ref", "").strip()
+    if ref_text:
+        try:
+            values["item_ref"] = parse_item_ref(ref_text)
+        except ValueError as error:
+            errors["item_ref"] = str(error)
+    elif not creating:
+        errors["item_ref"] = "Enter the Item ID."
     for field, key in (("purchase", "purchase_pence"), ("fees", "fees_pence")):
         try:
             values[key] = parse_pounds(form.get(field, "") or "0")
@@ -87,26 +139,34 @@ def validate_item_form(form, is_sold: bool = False) -> tuple[dict, dict]:
 
 
 def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
-    cursor = db.execute(
-        "INSERT INTO items (name, make, model, serial_number, fault, seal_details,"
-        " purchase_pence, fees_pence, acquired_on, created_by)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            values["name"],
-            values["make"],
-            values["model"],
-            values.get("serial_number", ""),
-            values["fault"],
-            values.get("seal_details", ""),
-            values["purchase_pence"],
-            values["fees_pence"],
-            values["acquired_on"],
-            user_id,
-        ),
-    )
-    item_id = cursor.lastrowid
-    activity.record(db, user_id, "item_created", item_code(item_id))
-    db.commit()
+    """Add an item. With no Item ID given, the next free one for its date acquired is used.
+
+    Raises ValueError if the Item ID is already taken.
+    """
+    with write_transaction(db):
+        # The write lock is held, so two people adding items at once cannot get the same number.
+        ref = values.get("item_ref") or next_item_ref(db, values["acquired_on"])
+        _check_ref_is_free(db, ref)
+        cursor = db.execute(
+            "INSERT INTO items (name, make, model, serial_number, fault, seal_details,"
+            " purchase_pence, fees_pence, acquired_on, created_by, item_ref)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                _name_for(values, ref),
+                values["make"],
+                values["model"],
+                values.get("serial_number", ""),
+                values["fault"],
+                values.get("seal_details", ""),
+                values["purchase_pence"],
+                values["fees_pence"],
+                values["acquired_on"],
+                user_id,
+                ref,
+            ),
+        )
+        item_id = cursor.lastrowid
+        activity.record(db, user_id, "item_created", f"{item_code(item_id)} ({ref})")
     return item_id
 
 
@@ -131,7 +191,7 @@ def count_by_status(db: sqlite3.Connection) -> dict[str, int]:
 
 # The fields an edit can change, so the activity log can say which ones were.
 _EDITABLE_FIELDS = (
-    "name",
+    "item_ref",
     "make",
     "model",
     "serial_number",
@@ -146,33 +206,39 @@ _EDITABLE_FIELDS = (
 
 
 def update_item(db: sqlite3.Connection, user_id: int, item_id: int, values: dict) -> None:
-    before = get_item(db, item_id)
-    db.execute(
-        "UPDATE items SET name = ?, make = ?, model = ?, serial_number = ?, fault = ?,"
-        " seal_details = ?, purchase_pence = ?, fees_pence = ?, acquired_on = ?,"
-        " sale_pence = COALESCE(?, sale_pence), sold_on = COALESCE(?, sold_on),"
-        " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
-        (
-            values["name"],
-            values["make"],
-            values["model"],
-            values["serial_number"],
-            values["fault"],
-            values["seal_details"],
-            values["purchase_pence"],
-            values["fees_pence"],
-            values["acquired_on"],
-            values.get("sale_pence"),
-            values.get("sold_on"),
-            item_id,
-        ),
-    )
-    changed = [
-        field for field in _EDITABLE_FIELDS if field in values and values[field] != before[field]
-    ]
-    detail = ", ".join(changed) if changed else "no changes"
-    activity.record(db, user_id, "item_updated", f"{item_code(item_id)}: {detail}")
-    db.commit()
+    """Save an edit. Raises ValueError if the new Item ID is already taken."""
+    with write_transaction(db):
+        before = get_item(db, item_id)
+        values = {**values, "item_ref": values.get("item_ref") or before["item_ref"]}
+        _check_ref_is_free(db, values["item_ref"], own_id=item_id)
+        db.execute(
+            "UPDATE items SET item_ref = ?, name = ?, make = ?, model = ?, serial_number = ?,"
+            " fault = ?, seal_details = ?, purchase_pence = ?, fees_pence = ?, acquired_on = ?,"
+            " sale_pence = COALESCE(?, sale_pence), sold_on = COALESCE(?, sold_on),"
+            " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+            (
+                values["item_ref"],
+                _name_for(values, values["item_ref"]),
+                values["make"],
+                values["model"],
+                values["serial_number"],
+                values["fault"],
+                values["seal_details"],
+                values["purchase_pence"],
+                values["fees_pence"],
+                values["acquired_on"],
+                values.get("sale_pence"),
+                values.get("sold_on"),
+                item_id,
+            ),
+        )
+        changed = [
+            field
+            for field in _EDITABLE_FIELDS
+            if field in values and values[field] != before[field]
+        ]
+        detail = ", ".join(changed) if changed else "no changes"
+        activity.record(db, user_id, "item_updated", f"{item_code(item_id)}: {detail}")
 
 
 def change_status(

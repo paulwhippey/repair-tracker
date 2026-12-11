@@ -12,7 +12,7 @@ def test_migrations_apply_once(app):
 
 def test_migration_is_recorded(db):
     versions = [r["version"] for r in db.execute("SELECT version FROM schema_migrations")]
-    assert versions == ["0001", "0002", "0003", "0004", "0005"]
+    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006"]
 
 
 def test_database_uses_wal_mode(db):
@@ -108,7 +108,10 @@ def test_a_document_link_must_point_at_exactly_one_thing(db):
         "INSERT INTO documents (title, sha256, size_bytes, uploaded_by) VALUES ('M', ?, 1, 1)",
         ("a" * 64,),
     )
-    db.execute("INSERT INTO items (name, acquired_on, created_by) VALUES ('R', '2026-12-01', 1)")
+    db.execute(
+        "INSERT INTO items (name, acquired_on, created_by, item_ref)"
+        " VALUES ('R', '2026-12-01', 1, '202612010001')"
+    )
     db.execute("INSERT INTO components (part_number, created_by) VALUES ('C', 1)")
     for item_id, component_id in [(None, None), (1, 1)]:
         with pytest.raises(sqlite3.IntegrityError):
@@ -134,7 +137,7 @@ def test_upgrading_gives_existing_items_empty_serial_and_seal(tmp_path):
     conn.commit()
     conn.close()
 
-    assert db.migrate(path) == ["0005"]
+    assert db.migrate(path, target="0005") == ["0005"]
 
     conn = db.connect(path)
     row = conn.execute("SELECT name, fault, serial_number, seal_details FROM items").fetchone()
@@ -144,3 +147,43 @@ def test_upgrading_gives_existing_items_empty_serial_and_seal(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE items SET seal_details = ?", ("x" * 2001,))
     conn.close()
+
+
+def test_upgrading_gives_existing_items_an_item_id(tmp_path):
+    from repair_tracker import users
+
+    path = str(tmp_path / "old.db")
+    db.migrate(path, target="0005")
+    conn = db.connect(path)
+    user_id = users.create_user(conn, "alice", "correct horse battery")
+    # Added in this order: two on the 1st, one on the 3rd, then another on the 1st.
+    for day in ("2026-12-01", "2026-12-01", "2026-12-03", "2026-12-01"):
+        conn.execute(
+            "INSERT INTO items (name, acquired_on, created_by) VALUES ('Radio', ?, ?)",
+            (day, user_id),
+        )
+    conn.commit()
+    conn.close()
+
+    assert db.migrate(path) == ["0006"]
+
+    conn = db.connect(path)
+    refs = [r[0] for r in conn.execute("SELECT item_ref FROM items ORDER BY id")]
+    assert refs == ["202612010001", "202612010002", "202612030001", "202612010003"]
+    conn.close()
+
+
+def test_the_database_insists_on_a_valid_unique_item_id(db):
+    db.execute("INSERT INTO users (username, password_hash) VALUES ('u', 'x')")
+    insert = (
+        "INSERT INTO items (name, acquired_on, created_by, item_ref)"
+        " VALUES ('R', '2026-12-01', 1, ?)"
+    )
+    db.execute(insert, ("202612010001",))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(insert, ("202612010001",))  # a repeat
+    for bad in (None, "12345", "20261201000x", "2026120100012"):
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(insert, (bad,))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE items SET item_ref = NULL")
