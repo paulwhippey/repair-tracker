@@ -2,7 +2,9 @@
 {% block title %}Stock - Repair Tracker{% endblock %}
 {% block content %}
 <h1>Stock</h1>
-<p><a class="button" href="{{ url_for('stock.new_component') }}">Add a component</a></p>
+<p><a class="button" href="{{ url_for('stock.new_component') }}">Add a component</a>
+   <a href="{{ url_for('search.export_components') }}">Download stock as CSV</a>
+   <a href="{{ url_for('search.export_movements') }}">Download stock history as CSV</a></p>
 <p class="filters">
   <a href="{{ url_for('stock.list_stock') }}"{% if not low_only %} aria-current="true"{% endif %}>All</a>
   <a href="{{ url_for('stock.list_stock', low=1) }}"{% if low_only %} aria-current="true"{% endif %}>Low stock</a>

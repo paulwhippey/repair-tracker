@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up Repair Tracker soon after the host starts, and daily while it stays on
+
+[Timer]
+# This host is switched on and off, so the backup runs a few minutes after each start,
+# once the app has settled. A backup made less than 6 hours ago is skipped.
+OnBootSec=5min
+OnUnitActiveSec=1d
+Unit=repair-tracker-backup.service
+
+[Install]
+WantedBy=timers.target

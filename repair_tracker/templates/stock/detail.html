@@ -35,6 +35,8 @@
 
 {% with links=doc_links, action=url_for('documents.link_to_component', component_id=component['id']) %}{% include 'documents/_links.html' %}{% endwith %}
 
+{% include 'labels/_panel.html' %}
+
 <h2>History</h2>
 <table>
   <thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th><th>Repair</th><th>Note</th></tr></thead>

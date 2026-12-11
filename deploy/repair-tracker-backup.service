@@ -1,0 +1,14 @@
+[Unit]
+Description=Repair Tracker backup to the encrypted USB stick
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# Runs as root only to unlock and mount the stick. The copying is done as the app's own user.
+ExecStart=/opt/repair-tracker/bin/backup.sh
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

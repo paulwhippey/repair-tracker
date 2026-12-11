@@ -1,0 +1,22 @@
+flowchart LR
+  subgraph Home["Home network"]
+    P["Phones and laptop"]
+  end
+  subgraph Host["Ubuntu 24.04 host"]
+    FW["ufw firewall<br/>SSH from one address<br/>app port from the LAN"]
+    subgraph Svc["repair-tracker.service, user repairtracker, sandboxed"]
+      G["gunicorn, 2 workers<br/>read-only code in /opt/repair-tracker/app"]
+    end
+    D[("/var/lib/repair-tracker<br/>database, photos, PDFs, status file")]
+    T["backup timer"]
+    B["backup.sh as root<br/>unlock, mount, lock"]
+    K["backup tool as repairtracker"]
+  end
+  U["Encrypted USB stick<br/>plugged in only for backups"]
+  P --> FW --> G
+  G --> D
+  T --> B --> K
+  K -->|"read"| D
+  B -->|"LUKS open, mount"| U
+  K -->|"write backups"| U
+  K -.->|"status file"| D

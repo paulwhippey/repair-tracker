@@ -12,7 +12,7 @@ def test_migrations_apply_once(app):
 
 def test_migration_is_recorded(db):
     versions = [r["version"] for r in db.execute("SELECT version FROM schema_migrations")]
-    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006", "0007"]
 
 
 def test_database_uses_wal_mode(db):
@@ -165,7 +165,7 @@ def test_upgrading_gives_existing_items_an_item_id(tmp_path):
     conn.commit()
     conn.close()
 
-    assert db.migrate(path) == ["0006"]
+    assert db.migrate(path, target="0006") == ["0006"]
 
     conn = db.connect(path)
     refs = [r[0] for r in conn.execute("SELECT item_ref FROM items ORDER BY id")]
@@ -187,3 +187,129 @@ def test_the_database_insists_on_a_valid_unique_item_id(db):
             db.execute(insert, (bad,))
     with pytest.raises(sqlite3.IntegrityError):
         db.execute("UPDATE items SET item_ref = NULL")
+
+
+def test_upgrading_fills_the_search_index_from_existing_data(tmp_path):
+    from repair_tracker import users
+
+    path = str(tmp_path / "old.db")
+    db.migrate(path, target="0006")
+    conn = db.connect(path)
+    user_id = users.create_user(conn, "alice", "correct horse battery")
+    conn.execute(
+        "INSERT INTO items (name, make, fault, acquired_on, created_by, item_ref)"
+        " VALUES ('Radio', 'Marantz', 'Hum', '2026-12-01', ?, '202612010001')",
+        (user_id,),
+    )
+    conn.execute(
+        "INSERT INTO notes (item_id, user_id, body) VALUES (1, ?, 'Dry joint on C12')", (user_id,)
+    )
+    conn.execute(
+        "INSERT INTO components (part_number, description, created_by) VALUES ('2N3904', 'NPN', ?)",
+        (user_id,),
+    )
+    conn.execute(
+        "INSERT INTO documents (title, tags, sha256, size_bytes, uploaded_by)"
+        " VALUES ('Manual', 'schematic,radio', ?, 1, ?)",
+        ("a" * 64, user_id),
+    )
+    conn.commit()
+    conn.close()
+
+    assert db.migrate(path) == ["0007"]
+
+    conn = db.connect(path)
+    assert (
+        conn.execute("SELECT rowid FROM items_fts WHERE items_fts MATCH '\"joint\"'").fetchall()[0][
+            0
+        ]
+        == 1
+    )
+    assert (
+        conn.execute("SELECT rowid FROM items_fts WHERE items_fts MATCH '\"marantz\"'").fetchall()[
+            0
+        ][0]
+        == 1
+    )
+    assert (
+        conn.execute(
+            "SELECT rowid FROM components_fts WHERE components_fts MATCH '\"2n3904\"'"
+        ).fetchall()[0][0]
+        == 1
+    )
+    assert (
+        conn.execute(
+            "SELECT rowid FROM documents_fts WHERE documents_fts MATCH '\"radio\"'"
+        ).fetchall()[0][0]
+        == 1
+    )
+    conn.close()
+
+
+def test_the_sqlite_in_use_supports_full_text_search():
+    db.require_fts5()  # raises a clear error if it does not
+
+
+def test_several_processes_starting_at_once_do_not_clash_over_migrations(tmp_path):
+    # The web server starts several workers, and each starts the app. Run four at the same
+    # moment against a brand new database. Without the lock, all but one crash.
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    path = tmp_path / "race.db"
+    gate = tmp_path / "go"
+    script = (
+        "import os, sys, time\n"
+        "from repair_tracker import db\n"
+        "while not os.path.exists(sys.argv[2]): time.sleep(0.002)\n"
+        "print(','.join(db.migrate(sys.argv[1])))\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    workers = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, str(path), str(gate)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )  # fmt: skip
+        for _ in range(4)
+    ]
+    time.sleep(1.5)  # let all four load and wait at the gate
+    gate.write_text("go")
+    results = [worker.communicate(timeout=60) for worker in workers]
+    assert [w.returncode for w in workers] == [0, 0, 0, 0], [r[1] for r in results]
+    applied = sorted(out.strip() for out, _ in results)
+    # One process did all the work. The other three found nothing left to do.
+    assert applied.count("") == 3
+    assert applied[-1] == "0001,0002,0003,0004,0005,0006,0007"
+
+
+def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
+    # The direct check that migrate takes the lock. If it did not, this would finish at once.
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    path = str(tmp_path / "locked.db")
+    code = "import sys; from repair_tracker import db; db.migrate(sys.argv[1])"
+    with db._migration_lock(path):
+        worker = subprocess.Popen(
+            [sys.executable, "-c", code, path],
+            env={**os.environ, "PYTHONPATH": str(root)},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        time.sleep(2)
+        assert worker.poll() is None, "migrate did not wait for the lock"
+    _, error = worker.communicate(timeout=60)
+    assert worker.returncode == 0, error
+    conn = db.connect(path)
+    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 7
+    conn.close()

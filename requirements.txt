@@ -1,3 +1,6 @@
-# Runtime dependencies. The versions are pinned. On the Ubuntu host, python3-flask from apt
-# is used where possible, and the code is written to work with Flask 3.0 and later.
+# Runtime dependencies. The versions are pinned. On the Ubuntu host, python3-flask,
+# python3-pil and python3-segno from apt are used where possible (Ubuntu 24.04 has Flask
+# 3.0, Pillow 10.2 and segno 1.6), and the code is written to work with those versions.
 Flask==3.1.3
+Pillow==13.0.0
+segno==1.6.6

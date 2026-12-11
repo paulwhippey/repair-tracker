@@ -94,6 +94,8 @@
 
 {% with links=doc_links, action=url_for('documents.link_to_item', item_id=item['id']) %}{% include 'documents/_links.html' %}{% endwith %}
 
+{% include 'labels/_panel.html' %}
+
 <h2>Photos</h2>
 {% if photos %}
 <ul class="photos">

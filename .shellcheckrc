@@ -1,0 +1,4 @@
+# Let ShellCheck follow `source` lines, looking in the script's own folder. The deploy scripts
+# share deploy/lib.sh.
+external-sources=true
+source-path=SCRIPTDIR

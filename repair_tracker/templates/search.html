@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Search - Repair Tracker{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<form class="inline" method="get" action="{{ url_for('search.search_page') }}">
+  <label>Search for
+    <input name="q" type="search" value="{{ q }}" maxlength="100" size="40" autofocus>
+  </label>
+  <button type="submit">Search</button>
+</form>
+<p><small>Searches Item IDs, makes, models, serial numbers, faults, seal details, repair logs, part numbers, descriptions, locations and document titles and tags. Words can be part of a word, so 2026 finds 202612010001.</small></p>
+
+{% if results is none %}
+<p>Type something to search for.</p>
+{% elif results.match is none %}
+<p>Use letters or numbers to search.</p>
+{% else %}
+{% set total = results['items']|length + results['components']|length + results['documents']|length %}
+{% if total == 0 %}
+<p>Nothing found for <strong>{{ q }}</strong>.</p>
+{% endif %}
+
+{% if results['items'] %}
+<h2>Items ({{ results['items']|length }}{% if results['items']|length >= limit %}, first {{ limit }} shown{% endif %})</h2>
+<ul class="results">
+  {% for row in results['items'] %}
+  <li>
+    <a href="{{ url_for('items.show_item', item_id=row['id']) }}">{{ row['item_ref'] }}</a>
+    {{ row['make'] }} {{ row['model'] }}
+    <span class="badge {{ row['status'] }}">{{ row['status']|status_label }}</span>
+    <small>{{ item_code(row['id']) }}</small>
+    <div class="snippet">{{ highlight(row['snippet']) }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if results['components'] %}
+<h2>Components ({{ results['components']|length }}{% if results['components']|length >= limit %}, first {{ limit }} shown{% endif %})</h2>
+<ul class="results">
+  {% for row in results['components'] %}
+  <li>
+    <a href="{{ url_for('stock.show_component', component_id=row['id']) }}">{{ row['part_number'] }}</a>
+    {{ row['description'] }}
+    <small>{{ component_code(row['id']) }} - {{ row['quantity'] }} in stock{% if row['location'] %} - {{ row['location'] }}{% endif %}</small>
+    <div class="snippet">{{ highlight(row['snippet']) }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if results['documents'] %}
+<h2>Documents ({{ results['documents']|length }}{% if results['documents']|length >= limit %}, first {{ limit }} shown{% endif %})</h2>
+<ul class="results">
+  {% for row in results['documents'] %}
+  <li>
+    <a href="{{ url_for('documents.show_document', document_id=row['id']) }}">{{ row['title'] }}</a>
+    <div class="snippet">{{ highlight(row['snippet']) }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+{% endblock %}

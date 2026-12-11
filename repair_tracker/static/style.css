@@ -46,3 +46,11 @@ select { padding: 0.5rem; font-size: 1rem; max-width: 24rem; }
 .doclinks li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
 .doclinks form { margin: 0; }
 .log li.document { border-left-color: #8a9ba8; color: #444; }
+header form.search { display: flex; gap: 0.25rem; margin: 0 1rem; }
+header form.search input { padding: 0.3rem 0.5rem; font-size: 0.9rem; }
+.results { list-style: none; padding: 0; }
+.results li { background: #fff; padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; border-radius: 4px; }
+.snippet { color: #444; font-size: 0.9rem; overflow-wrap: anywhere; }
+mark { background: #ffe58a; padding: 0 0.1rem; }
+img.label { border: 1px solid #bbb; background: #fff; image-rendering: pixelated; }
+.banner { margin: 0; border-radius: 0; padding: 0.6rem 1rem; font-weight: 600; }

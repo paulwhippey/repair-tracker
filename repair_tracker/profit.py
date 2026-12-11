@@ -5,14 +5,26 @@ import sqlite3
 from . import stock
 
 
+def compute(
+    purchase_pence: int, fees_pence: int, parts_pence: int, status: str, sale_pence: int | None
+) -> dict:
+    """The one place profit is worked out, used by the item page and the CSV export."""
+    total_cost = purchase_pence + fees_pence + parts_pence
+    profit = None
+    if status == "sold" and sale_pence is not None:
+        profit = sale_pence - total_cost
+    return {"parts": parts_pence, "total_cost": total_cost, "profit": profit}
+
+
 def summary(db: sqlite3.Connection, item) -> dict:
     """Costs so far for an item and, once it is sold, its profit. All in pence."""
-    parts = stock.parts_cost(db, item["id"])
-    total_cost = item["purchase_pence"] + item["fees_pence"] + parts
-    profit = None
-    if item["status"] == "sold" and item["sale_pence"] is not None:
-        profit = item["sale_pence"] - total_cost
-    return {"parts": parts, "total_cost": total_cost, "profit": profit}
+    return compute(
+        item["purchase_pence"],
+        item["fees_pence"],
+        stock.parts_cost(db, item["id"]),
+        item["status"],
+        item["sale_pence"],
+    )
 
 
 def totals(db: sqlite3.Connection) -> dict:

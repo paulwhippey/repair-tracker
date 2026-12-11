@@ -5,6 +5,7 @@ request ends. Schema changes are numbered SQL files in ``migrations/``, applied 
 recorded in the ``schema_migrations`` table so each runs only once.
 """
 
+import fcntl
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -56,11 +57,46 @@ def write_transaction(db: sqlite3.Connection) -> Iterator[None]:
     db.commit()
 
 
+def require_fts5() -> None:
+    """Stop with a clear message if this Python's SQLite cannot do full-text search."""
+    probe = sqlite3.connect(":memory:")
+    try:
+        probe.execute("CREATE VIRTUAL TABLE probe USING fts5(x)")
+    except sqlite3.OperationalError:
+        raise RuntimeError(
+            "This Python's SQLite was built without FTS5, which search needs. "
+            "Ubuntu's own python3 includes it."
+        ) from None
+    finally:
+        probe.close()
+
+
+@contextmanager
+def _migration_lock(path: str) -> Iterator[None]:
+    """Let one process at a time run migrations.
+
+    The web server starts several worker processes, and each one starts the app. Without this
+    they would all try to create the same tables at once, and all but one would crash.
+    """
+    with open(path + ".migrate.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def migrate(path: str, target: str | None = None) -> list[str]:
     """Apply any migrations that have not run yet. Returns the versions applied.
 
     If target is given, stop after that version. This is for tests of a single upgrade.
     """
+    require_fts5()
+    with _migration_lock(path):
+        return _apply_migrations(path, target)
+
+
+def _apply_migrations(path: str, target: str | None) -> list[str]:
     conn = connect(path)
     applied_now: list[str] = []
     try:

@@ -2,7 +2,7 @@
 
 A small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.
 
-> **Status: early development.** Phases 1 to 4 are done: login, items, the repair log, photos, the status flow, component stock, parts used, profit and the PDF library. Search, labels and the install scripts are not built yet. See [Roadmap](#roadmap).
+> **Status: early development.** Phases 1 to 7 are done: login, items, the repair log, photos, the status flow, component stock, parts used, profit, the PDF library, search, CSV export, QR labels, and the install, backup and restore scripts for an Ubuntu host. Those scripts have not yet been run on real hardware. See [Roadmap](#roadmap).
 
 The design favours clear, readable code over cleverness.
 
@@ -13,9 +13,10 @@ The design favours clear, readable code over cleverness.
 - **Repair log.** Notes and photos for each repair, searchable by make, model, fault or component, so a past fix is easy to find.
 - **Stock control.** Components with part number, package, location, quantity and minimum level. Using a part on a repair deducts it from stock. A low-stock list shows what to reorder.
 - **PDF library.** Schematics and datasheets are uploaded once, tagged and viewed in the browser. Repairs and components link to a document, with an optional page number.
-- **Labels and scanning.** QR labels (14 x 40 mm, for a Nelko P21 printer) for bins and items. A phone camera reads them. Labels can be printed from the host over Bluetooth.
+- **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Items, components and stock history can be downloaded as CSV for a spreadsheet.
+- **Labels and scanning.** QR labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, showing the Item ID or part number in large type. Download the image and print it from the Nelko app. A phone camera reads the QR code and opens the item. Printing straight from the host over Bluetooth is planned.
 - **Two user accounts.** Every change records who made it and when.
-- **Encrypted backups.** An automatic backup after each boot to an encrypted USB stick, with a restore script.
+- **Encrypted backups.** An automatic backup after each boot to an encrypted USB stick, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.
 
 ## How it is built
 
@@ -24,7 +25,7 @@ The design favours clear, readable code over cleverness.
 | Language and framework | Python and Flask |
 | Database | SQLite |
 | Front end | Server-rendered HTML. No npm and no JavaScript build step |
-| Host | Ubuntu 24.04 LTS on an Intel NUC (NUC5i3RYK), started at boot by systemd |
+| Host | Ubuntu 24.04 LTS on an Intel NUC (NUC5i3RYK), run by gunicorn under systemd, from Ubuntu's own packages |
 | HTTPS | Caddy with a local certificate authority, planned for a later phase |
 | Label printing | Nelko P21 over Bluetooth, using a small module based on a community-documented protocol |
 | Backups | LUKS-encrypted ext4 USB stick, last 10 generations kept |
@@ -38,6 +39,7 @@ The app is for use on a home network only and is not meant to be exposed to the 
 ## Documentation
 
 - [Scope](docs/scope.md): what is in and out, decisions and success criteria.
+- [Installing on the host](docs/install.md): the installer, the firewall, preparing the backup stick and testing a restore.
 - [Design](docs/design.md): architecture, data model, key flows, security, deployment, backup and the build plan.
 
 ## Roadmap
@@ -66,11 +68,14 @@ flask --app repair_tracker create-user yourname      # asks for a password of 12
 flask --app repair_tracker run                       # http://127.0.0.1:5000
 pytest                                               # run the tests
 flask --app repair_tracker check-stock                  # check the stock figures add up
+flask --app repair_tracker reindex-search               # rebuild the search tables if they ever seem wrong
 ```
+
+Set `REPAIR_TRACKER_BASE_URL` to the address your phones use to reach the app, such as `http://nuc.local:5000`, so the QR codes on labels point at the right place. If it is not set, the address your browser is using is put in the codes.
 
 The database and a generated session secret are kept in the `instance/` folder, which is not committed. Accounts are made from the command line, since there is no sign-up page.
 
-Install and backup instructions for the Ubuntu host will be added when phase 7 is complete.
+To install it on the Ubuntu host as a service, with a firewall and backups, see [docs/install.md](docs/install.md).
 
 ## Acknowledgements
 

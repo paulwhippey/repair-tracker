@@ -1,0 +1,362 @@
+#!/usr/bin/env bash
+# Install or upgrade Repair Tracker on an Ubuntu 24.04 host.
+#
+#   sudo ./deploy/install.sh --dry-run          show what it would do, and change nothing
+#   sudo ./deploy/install.sh                    install, asking before each larger step
+#
+# Options:
+#   --base-url URL     the address phones use, for example http://nuc.local:8080
+#   --port N           the port the app listens on (default 8080)
+#   --lan CIDR         who may reach the app through the firewall, for example 192.168.1.0/24
+#   --ssh-from ADDR    who may SSH in through the firewall, for example 192.168.1.10
+#   --no-firewall      leave the firewall alone
+#   --no-ssh-hardening leave the SSH settings alone
+#   --yes              do not ask questions
+#   --dry-run          print the commands instead of running them
+#
+# It is safe to run again. An upgrade keeps your settings and data, and takes a copy of the
+# database first. The firewall and SSH steps need --lan and --ssh-from, so that it can never
+# lock you out by guessing.
+set -euo pipefail
+
+PREFIX=/opt/repair-tracker
+APP_DIR="$PREFIX/app"
+BIN_DIR="$PREFIX/bin"
+CONF_DIR=/etc/repair-tracker
+DATA_DIR=/var/lib/repair-tracker
+SERVICE_USER=repairtracker
+UNIT_DIR=/etc/systemd/system
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+
+DRY_RUN=0
+ASSUME_YES=0
+BASE_URL=""
+LAN=""
+SSH_FROM=""
+PORT=8080
+DO_FIREWALL=1
+DO_SSH=1
+
+say() {
+  printf '%s\n' "$*"
+}
+
+die() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+# Run a command, or only print it when this is a dry run.
+run() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '+ %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+# Write standard input to a file with the given mode, or say that it would be.
+write_file() {
+  local path="$1" mode="$2"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '+ write %s (mode %s)\n' "$path" "$mode"
+    cat >/dev/null
+  else
+    install -m "$mode" /dev/stdin "$path"
+  fi
+}
+
+# Ask a yes or no question. With --yes the answer is yes. With no terminal it is no.
+confirm() {
+  local answer
+  if [ "$ASSUME_YES" -eq 1 ]; then
+    return 0
+  fi
+  if [ ! -t 0 ]; then
+    return 1
+  fi
+  read -r -p "$1 [y/N] " answer
+  case "$answer" in
+    y | Y | yes | YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+valid_network() {
+  python3 -c 'import ipaddress, sys; ipaddress.ip_network(sys.argv[1], strict=False)' "$1" 2>/dev/null
+}
+
+ip_in_network() {
+  python3 -c '
+import ipaddress, sys
+address = ipaddress.ip_address(sys.argv[1])
+if address.version == 6 and address.ipv4_mapped:
+    address = address.ipv4_mapped
+sys.exit(0 if address in ipaddress.ip_network(sys.argv[2], strict=False) else 1)
+' "$1" "$2" 2>/dev/null
+}
+
+# The addresses that people are connected to this host from over SSH right now.
+ssh_clients() {
+  if [ -n "${SSH_CONNECTION:-}" ]; then
+    printf '%s\n' "${SSH_CONNECTION%% *}"
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    ss -Htn state established '( sport = :22 )' 2>/dev/null |
+      awk '{print $4}' | sed -e 's/:[0-9]*$//' -e 's/^\[//' -e 's/\]$//' || true
+  fi
+}
+
+# --- reading the command line ---
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift ;;
+    --yes) ASSUME_YES=1; shift ;;
+    --base-url) BASE_URL="${2:?--base-url needs an address}"; shift 2 ;;
+    --port) PORT="${2:?--port needs a number}"; shift 2 ;;
+    --lan) LAN="${2:?--lan needs a network}"; shift 2 ;;
+    --ssh-from) SSH_FROM="${2:?--ssh-from needs an address}"; shift 2 ;;
+    --no-firewall) DO_FIREWALL=0; shift ;;
+    --no-ssh-hardening) DO_SSH=0; shift ;;
+    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) die "Unknown option: $1 (try --help)" ;;
+  esac
+done
+
+if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
+  die "The port must be a number from 1024 to 65535."
+fi
+if [ -n "$BASE_URL" ] && ! [[ "$BASE_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+  die "The base URL must look like http://nuc.local:8080, with no path and no spaces."
+fi
+if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+  die "Run this as root: sudo ./deploy/install.sh"
+fi
+if [ ! -f "$SRC/repair_tracker/__init__.py" ] || [ ! -f "$SRC/wsgi.py" ]; then
+  die "This does not look like the Repair Tracker folder: $SRC"
+fi
+
+# --- the steps ---
+
+step_check_system() {
+  say "== Checking the system"
+  if [ -r /etc/os-release ]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    if [ "${ID:-}" != "ubuntu" ] || [ "${VERSION_ID:-}" != "24.04" ]; then
+      say "This is ${PRETTY_NAME:-an unknown system}. It was written for Ubuntu 24.04."
+      confirm "Carry on anyway?" || die "Stopped."
+    fi
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    say "(dry run: nothing below is being changed)"
+  fi
+}
+
+step_packages() {
+  say "== Installing packages from Ubuntu (these get security updates automatically)"
+  run apt-get update
+  # python3-pkg-resources is listed because gunicorn 20.1 imports it, and a bare Python no
+  # longer includes it.
+  run apt-get install -y python3 python3-flask python3-pil python3-segno gunicorn \
+    python3-pkg-resources cryptsetup util-linux ufw unattended-upgrades
+}
+
+step_user_and_folders() {
+  say "== Creating the app's user and folders"
+  if id "$SERVICE_USER" >/dev/null 2>&1; then
+    say "The user $SERVICE_USER already exists."
+  else
+    run useradd --system --user-group --no-create-home --home-dir "$DATA_DIR" \
+      --shell /usr/sbin/nologin "$SERVICE_USER"
+  fi
+  run install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR"
+  run install -d -o root -g "$SERVICE_USER" -m 0750 "$CONF_DIR"
+}
+
+step_app() {
+  say "== Installing the app"
+  if [ -f "$DATA_DIR/repair_tracker.db" ]; then
+    say "Taking a safety copy of the database before upgrading."
+    run runuser -u "$SERVICE_USER" -- env PYTHONPATH="$SRC" PYTHONDONTWRITEBYTECODE=1 \
+      python3 -m repair_tracker.backup snapshot --data "$DATA_DIR"
+  fi
+  run install -d -m 0755 "$PREFIX" "$BIN_DIR" "$APP_DIR.new"
+  run cp -r "$SRC/repair_tracker" "$SRC/wsgi.py" "$APP_DIR.new/"
+  run find "$APP_DIR.new" -name __pycache__ -prune -exec rm -rf {} +
+  run chown -R root:root "$APP_DIR.new"
+  run chmod -R go-w,a+rX "$APP_DIR.new"
+  if [ -d "$APP_DIR" ]; then
+    run mv "$APP_DIR" "$APP_DIR.old"
+  fi
+  run mv "$APP_DIR.new" "$APP_DIR"
+  run rm -rf "$APP_DIR.old"
+  # Compiled once now, because the app cannot write them itself when it runs.
+  run python3 -m compileall -q "$APP_DIR"
+
+  for script in lib.sh backup.sh restore.sh admin.sh; do
+    run install -m 0755 "$SRC/deploy/$script" "$BIN_DIR/$script"
+  done
+  run ln -sf "$BIN_DIR/backup.sh" /usr/local/bin/repair-tracker-backup
+  run ln -sf "$BIN_DIR/restore.sh" /usr/local/bin/repair-tracker-restore
+  run ln -sf "$BIN_DIR/admin.sh" /usr/local/bin/repair-tracker-admin
+}
+
+step_config() {
+  say "== Writing settings (existing ones are never overwritten)"
+  local env_file="$CONF_DIR/repair-tracker.env"
+  if [ -f "$env_file" ]; then
+    say "Keeping the existing $env_file"
+  else
+    if [ -z "$BASE_URL" ]; then
+      BASE_URL="http://$(hostname).local:$PORT"
+      say "No --base-url given, so QR codes will use $BASE_URL"
+    fi
+    write_file "$env_file" 0640 <<EOF
+# Settings for Repair Tracker. systemd reads this when the service starts.
+# After changing it: sudo systemctl restart repair-tracker
+REPAIR_TRACKER_INSTANCE=$DATA_DIR
+REPAIR_TRACKER_BIND=0.0.0.0:$PORT
+REPAIR_TRACKER_BASE_URL=$BASE_URL
+REPAIR_TRACKER_HTTPS=0
+EOF
+    run chown "root:$SERVICE_USER" "$env_file"
+  fi
+  if [ -f "$CONF_DIR/backup.conf" ]; then
+    say "Keeping the existing $CONF_DIR/backup.conf"
+  else
+    run install -m 0600 -o root -g root "$SRC/deploy/backup.conf.example" "$CONF_DIR/backup.conf"
+  fi
+}
+
+step_services() {
+  say "== Starting the app"
+  for unit in repair-tracker.service repair-tracker-backup.service repair-tracker-backup.timer; do
+    run install -m 0644 "$SRC/deploy/$unit" "$UNIT_DIR/$unit"
+  done
+  run systemctl daemon-reload
+  run systemctl enable repair-tracker.service
+  run systemctl restart repair-tracker.service
+
+  if [ ! -e "$DATA_DIR/backup-status.json" ]; then
+    # Until the first backup, the app shows a warning, so a missing backup is never silent.
+    run runuser -u "$SERVICE_USER" -- env PYTHONPATH="$APP_DIR" PYTHONDONTWRITEBYTECODE=1 \
+      python3 -m repair_tracker.backup status --data "$DATA_DIR" --fail "No backup has been made yet."
+  fi
+  if confirm "Back up automatically a few minutes after every start?"; then
+    run systemctl enable --now repair-tracker-backup.timer
+  fi
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    say "+ wait for the app to answer on port $PORT"
+    return
+  fi
+  local tries=0
+  until python3 -c '
+import sys, urllib.request
+urllib.request.urlopen("http://127.0.0.1:%s/login" % sys.argv[1], timeout=2)
+' "$PORT" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 20 ]; then
+      die "The app did not start. See: journalctl -u repair-tracker -n 50"
+    fi
+    sleep 1
+  done
+  say "The app is answering on port $PORT."
+}
+
+step_firewall() {
+  say "== Firewall"
+  if [ "$DO_FIREWALL" -eq 0 ]; then
+    say "Skipped (--no-firewall)."
+    return
+  fi
+  if [ -z "$LAN" ] || [ -z "$SSH_FROM" ]; then
+    say "Not changed. To set it up, run again with --lan (who may reach the app, for example"
+    say "192.168.1.0/24) and --ssh-from (who may SSH in, for example 192.168.1.10)."
+    return
+  fi
+  valid_network "$LAN" || die "--lan is not a valid address or network: $LAN"
+  valid_network "$SSH_FROM" || die "--ssh-from is not a valid address or network: $SSH_FROM"
+
+  # Never turn the firewall on if it would cut off the person doing this.
+  local client
+  while read -r client; do
+    [ -n "$client" ] || continue
+    if ! ip_in_network "$client" "$SSH_FROM"; then
+      die "Someone is connected over SSH from $client, which --ssh-from $SSH_FROM does not include. The firewall would lock them out. Include that address and try again."
+    fi
+  done < <(ssh_clients)
+
+  if ! confirm "Turn on the firewall? SSH only from $SSH_FROM, the app only from $LAN, everything else blocked."; then
+    say "Firewall left alone."
+    return
+  fi
+  # The SSH rule goes in before the firewall is switched on.
+  run ufw default deny incoming
+  run ufw default allow outgoing
+  run ufw allow from "$SSH_FROM" to any port 22 proto tcp
+  run ufw allow from "$LAN" to any port "$PORT" proto tcp
+  run ufw --force enable
+}
+
+step_ssh() {
+  say "== SSH settings"
+  if [ "$DO_SSH" -eq 0 ]; then
+    say "Skipped (--no-ssh-hardening)."
+    return
+  fi
+  local login_user="${SUDO_USER:-}"
+  local keys="${AUTHORIZED_KEYS_FILE:-/home/$login_user/.ssh/authorized_keys}"
+  if [ -z "$login_user" ] || [ ! -s "$keys" ]; then
+    say "Skipped. There is no SSH key to fall back on in $keys, so turning off passwords"
+    say "could lock you out. Set one up from your own computer with ssh-copy-id, then run again."
+    return
+  fi
+  if ! confirm "Turn off SSH password logins and root login? Your SSH key will still work."; then
+    say "SSH settings left alone."
+    return
+  fi
+  local conf=/etc/ssh/sshd_config.d/10-repair-tracker.conf
+  write_file "$conf" 0644 <<'EOF'
+# Written by the Repair Tracker installer. Only keys can sign in, and not as root.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+  if [ "$DRY_RUN" -eq 0 ] && ! sshd -t; then
+    rm -f "$conf"
+    die "The SSH settings did not pass its own check, so they were removed. Nothing changed."
+  fi
+  run systemctl try-reload-or-restart ssh
+}
+
+step_updates() {
+  say "== Automatic security updates"
+  run dpkg-reconfigure -f noninteractive unattended-upgrades
+  run systemctl enable --now unattended-upgrades
+}
+
+step_summary() {
+  say ""
+  say "== Done"
+  say "The app is at ${BASE_URL:-http://$(hostname).local:$PORT}"
+  say ""
+  say "Next:"
+  say "  1. Make the first user:        sudo repair-tracker-admin create-user YOURNAME"
+  say "  2. Prepare the backup stick:   see docs/install.md, then: sudo repair-tracker-backup --force"
+  say "  3. Test a restore once:        sudo repair-tracker-restore --data-dir /tmp/restore-test"
+  say "  4. Check the app's logs:       journalctl -u repair-tracker -n 50"
+}
+
+step_check_system
+step_packages
+step_user_and_folders
+step_app
+step_config
+step_services
+step_firewall
+step_ssh
+step_updates
+step_summary
