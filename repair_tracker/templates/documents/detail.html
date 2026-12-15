@@ -2,7 +2,7 @@
 {% block title %}{{ document['title'] }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ document['title'] }}</h1>
-<p><a class="button" href="{{ url_for('documents.document_file', document_id=document['id']) }}">Open PDF</a>
+<p><a class="button" href="{{ url_for('documents.document_file', document_id=document['id']) }}" target="_blank" rel="noopener">Open PDF<span class="sr-only"> (opens in a new tab)</span></a>
    <a href="{{ url_for('documents.document_file', document_id=document['id'], download=1) }}">Download</a>
    <a href="{{ url_for('documents.edit_document', document_id=document['id']) }}">Edit details</a>
    <a href="{{ url_for('documents.list_documents') }}">All documents</a></p>

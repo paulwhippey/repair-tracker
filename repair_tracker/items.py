@@ -8,7 +8,7 @@ import re
 import sqlite3
 from datetime import date, datetime
 
-from . import activity, status
+from . import activity, history, status
 from .db import write_transaction
 from .money import format_pence, parse_pounds
 
@@ -166,6 +166,7 @@ def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
             ),
         )
         item_id = cursor.lastrowid
+        history.record(db, item_id, None, "acquired", user_id)
         activity.record(db, user_id, "item_created", f"{item_code(item_id)} ({ref})")
     return item_id
 
@@ -290,6 +291,7 @@ def change_status(
     if new_status == "sold":
         text += f" Sold for {format_pence(sale_pence)} on {sold_on}."
     log_entry(db, user_id, item_id, "status", text)
+    history.record(db, item_id, current, new_status, user_id)
     activity.record(
         db, user_id, "status_changed", f"{item_code(item_id)}: {current} -> {new_status}"
     )

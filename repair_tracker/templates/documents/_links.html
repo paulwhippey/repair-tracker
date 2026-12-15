@@ -5,7 +5,7 @@
 <ul class="doclinks">
   {% for link in links %}
   <li>
-    <a href="{{ url_for('documents.document_file', document_id=link['document_id']) }}{% if link['page'] %}#page={{ link['page'] }}{% endif %}">{{ link['title'] }}</a>
+    <a href="{{ url_for('documents.document_file', document_id=link['document_id']) }}{% if link['page'] %}#page={{ link['page'] }}{% endif %}" target="_blank" rel="noopener">{{ link['title'] }}<span class="sr-only"> (opens in a new tab)</span></a>
     {% if link['page'] %}<span>page {{ link['page'] }}</span>{% endif %}
     {% if link['note'] %}<span>- {{ link['note'] }}</span>{% endif %}
     <small>({{ link['username'] }})</small>

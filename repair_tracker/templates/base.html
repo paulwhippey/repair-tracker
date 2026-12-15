@@ -8,12 +8,12 @@
 </head>
 <body>
   <header>
-    <a class="brand" href="{{ url_for('main.index') }}">Repair Tracker</a>
     {% if g.user %}
     <nav>
       <a href="{{ url_for('items.list_items') }}">Items</a>
       <a href="{{ url_for('stock.list_stock') }}">Stock</a>
       <a href="{{ url_for('documents.list_documents') }}">Documents</a>
+      <a href="{{ url_for('reports.index') }}">Reports</a>
     </nav>
     <form class="search" method="get" action="{{ url_for('search.search_page') }}" role="search">
       <input name="q" type="search" placeholder="Search" aria-label="Search" maxlength="100" size="16">

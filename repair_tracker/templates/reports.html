@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Reports - Repair Tracker{% endblock %}
+{% macro days(value) %}{% if value is none %}-{% else %}{{ '%.1f'|format(value) }}{% endif %}{% endmacro %}
+{% macro gl(value) %}<span class="{{ 'gain' if value >= 0 else 'loss' }}">{{ value|pounds }}</span>{% endmacro %}
+{% block content %}
+<h1>Reports</h1>
+<p><a class="button" href="{{ url_for('items.new_item') }}">Add an item</a>
+   <a href="{{ url_for('items.list_items') }}">All items</a></p>
+
+<nav class="years" aria-label="Year">
+  {% for y in years %}
+  {% if y == year %}<strong aria-current="page">{{ y }}</strong>{% else %}<a href="{{ url_for('reports.index', year=y) }}">{{ y }}</a>{% endif %}
+  {% endfor %}
+</nav>
+
+<div class="report-panels">
+<section class="panel">
+  <h2>Where things are now</h2>
+  <ul class="counts">
+    {% for s in overview['statuses'] %}
+    <li><a href="{{ url_for('items.list_items', status=s) }}">{{ s|status_label }}</a>: {{ overview['counts'][s] }}</li>
+    {% endfor %}
+  </ul>
+  {% set t = overview['totals'] %}
+  <h2>All time</h2>
+  <dl class="details">
+    <dt>Items sold</dt><dd>{{ t['sold'] }}</dd>
+    <dt>Money in</dt><dd>{{ t['revenue']|pounds }}</dd>
+    <dt>Costs</dt><dd>{{ t['cost']|pounds }}</dd>
+    <dt>Items scrapped</dt><dd>{{ t['scrapped'] }}</dd>
+    <dt>Scrapped loss</dt><dd>{{ t['scrapped_loss']|pounds }}</dd>
+    <dt>Profit</dt><dd><strong class="{{ 'gain' if t['profit'] >= 0 else 'loss' }}">{{ t['profit']|pounds }}</strong></dd>
+  </dl>
+  <p><a href="{{ url_for('stock.list_stock') }}">All stock</a>
+  {% if overview['low_stock'] %} - <a class="low-link" href="{{ url_for('stock.list_stock', low=1) }}">{{ overview['low_stock'] }} part{{ 's' if overview['low_stock'] != 1 }} low</a>{% endif %}</p>
+</section>
+
+<section class="panel">
+  <h2>Money in and money out, {{ year }}</h2>
+  {{ money_chart }}
+  <p class="note">Money in is the sale price, in the month sold. Money out is what was paid for items (month acquired), fees (month sold) and parts (month bought).</p>
+  <table>
+    <thead><tr><th>Month</th><th class="num">Money in</th><th class="num">Items</th><th class="num">Fees</th><th class="num">Parts bought</th><th class="num">Money out</th><th class="num">Difference</th></tr></thead>
+    <tbody>
+    {% for m in data['months'] %}
+    <tr><td>{{ m['label'] }}</td><td class="num">{{ m['sales']|pounds }}</td><td class="num">{{ m['purchases']|pounds }}</td><td class="num">{{ m['fees']|pounds }}</td><td class="num">{{ m['parts_bought']|pounds }}</td><td class="num">{{ m['money_out']|pounds }}</td><td class="num">{{ gl(m['cash']) }}</td></tr>
+    {% endfor %}
+    </tbody>
+    {% set t = data['totals'] %}
+    <tfoot><tr><th>Total</th><th class="num">{{ t['sales']|pounds }}</th><th class="num">{{ t['purchases']|pounds }}</th><th class="num">{{ t['fees']|pounds }}</th><th class="num">{{ t['parts_bought']|pounds }}</th><th class="num">{{ t['money_out']|pounds }}</th><th class="num">{{ gl(t['cash']) }}</th></tr></tfoot>
+  </table>
+  <p><a href="{{ url_for('reports.download', name='money', year=year) }}">Download as CSV</a></p>
+</section>
+
+<section class="panel">
+  <h2>Profit, {{ year }}</h2>
+  {{ profit_chart }}
+  <p class="note">Profit is counted in the month an item was sold: the sale, less what was paid, its fees and the parts used on it. An item scrapped is a loss in the month it was scrapped (what was paid and the parts used, no fees).</p>
+  <table>
+    <thead><tr><th>Month</th><th class="num">Sold</th><th class="num">Sales</th><th class="num">Cost of items sold</th><th class="num">Scrapped</th><th class="num">Scrapped loss</th><th class="num">Profit</th></tr></thead>
+    <tbody>
+    {% for m in data['months'] %}
+    <tr><td>{{ m['label'] }}</td><td class="num">{{ m['sold'] }}</td><td class="num">{{ m['sales']|pounds }}</td><td class="num">{{ m['cost_of_sold']|pounds }}</td><td class="num">{{ m['scrapped'] }}</td><td class="num">{{ m['scrapped_loss']|pounds }}</td><td class="num">{{ gl(m['profit']) }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th>Total</th><th class="num">{{ t['sold'] }}</th><th class="num">{{ t['sales']|pounds }}</th><th class="num">{{ t['cost_of_sold']|pounds }}</th><th class="num">{{ t['scrapped'] }}</th><th class="num">{{ t['scrapped_loss']|pounds }}</th><th class="num">{{ gl(t['profit']) }}</th></tr></tfoot>
+  </table>
+  <p><a href="{{ url_for('reports.download', name='profit', year=year) }}">Download as CSV</a></p>
+</section>
+
+<section class="panel">
+  <h2>Parts bought and used, {{ year }}</h2>
+  {{ parts_chart }}
+  <p class="note">Bought is stock received in the month. Used is the cost of parts put on repairs in the month. Opening stock is not counted as bought.</p>
+  <table>
+    <thead><tr><th>Month</th><th class="num">Parts bought</th><th class="num">Parts used</th></tr></thead>
+    <tbody>
+    {% for m in data['months'] %}
+    <tr><td>{{ m['label'] }}</td><td class="num">{{ m['parts_bought']|pounds }}</td><td class="num">{{ m['parts_used']|pounds }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th>Total</th><th class="num">{{ t['parts_bought']|pounds }}</th><th class="num">{{ t['parts_used']|pounds }}</th></tr></tfoot>
+  </table>
+  <p><a href="{{ url_for('reports.download', name='parts-by-month', year=year) }}">Download as CSV</a></p>
+
+  <h2>Parts used most, {{ year }}</h2>
+  {% if data['parts_ranking'] %}
+  <table>
+    <thead><tr><th>Part</th><th>Description</th><th class="num">Times used</th><th class="num">Quantity</th><th class="num">Cost</th><th class="num">In stock</th></tr></thead>
+    <tbody>
+    {% for p in data['parts_ranking'] %}
+    <tr><td>{{ p['part_number'] }}</td><td>{{ p['description'] }}</td><td class="num">{{ p['uses'] }}</td><td class="num">{{ p['quantity'] }}</td><td class="num">{{ p['cost']|pounds }}</td><td class="num">{{ p['in_stock'] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No parts were used in {{ year }}.</p>
+  {% endif %}
+  {% if data['parts_unused'] %}
+  <h2>Parts not used in {{ year }}</h2>
+  <table>
+    <thead><tr><th>Part</th><th>Description</th><th class="num">In stock</th><th class="num">Stock value</th></tr></thead>
+    <tbody>
+    {% for p in data['parts_unused'] %}
+    <tr><td>{{ p['part_number'] }}</td><td>{{ p['description'] }}</td><td class="num">{{ p['in_stock'] }}</td><td class="num">{{ p['stock_value']|pounds }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p><a href="{{ url_for('reports.download', name='parts-used', year=year) }}">Download as CSV</a></p>
+</section>
+
+<section class="panel">
+  <h2>Repairs, {{ year }}</h2>
+  {{ repairs_chart }}
+  <table>
+    <thead><tr><th>Month</th><th class="num">Acquired</th><th class="num">Repaired</th><th class="num">Average days to repair</th><th class="num">Sold</th><th class="num">Average days to sell</th><th class="num">Scrapped</th></tr></thead>
+    <tbody>
+    {% for m in data['months'] %}
+    <tr><td>{{ m['label'] }}</td><td class="num">{{ m['acquired'] }}</td><td class="num">{{ m['repaired'] }}</td><td class="num">{{ days(m['days_to_repair']) }}</td><td class="num">{{ m['sold'] }}</td><td class="num">{{ days(m['days_to_sell']) }}</td><td class="num">{{ m['scrapped'] }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th>Total</th><th class="num">{{ t['acquired'] }}</th><th class="num">{{ t['repaired'] }}</th><th class="num">{{ days(t['days_to_repair']) }}</th><th class="num">{{ t['sold'] }}</th><th class="num">{{ days(t['days_to_sell']) }}</th><th class="num">{{ t['scrapped'] }}</th></tr></tfoot>
+  </table>
+  <p><a href="{{ url_for('reports.download', name='repairs', year=year) }}">Download as CSV</a></p>
+</section>
+</div>
+{% endblock %}

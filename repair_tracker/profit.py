@@ -27,19 +27,40 @@ def summary(db: sqlite3.Connection, item) -> dict:
     )
 
 
+def scrapped_loss(purchase_pence: int, parts_pence: int) -> int:
+    """What a scrapped item cost: what was paid for it and the parts put into it.
+
+    Fees are not counted, because fees are selling fees and a scrapped item was never sold.
+    """
+    return purchase_pence + parts_pence
+
+
 def totals(db: sqlite3.Connection) -> dict:
-    """Totals across every sold item."""
-    row = db.execute(
+    """Totals across every item that has finished.
+
+    Sold items count their sale and their costs. Scrapped items count as a loss, so that profit
+    does not look better than it is.
+    """
+    sold = db.execute(
         "SELECT COUNT(*) AS sold, COALESCE(SUM(sale_pence), 0) AS revenue,"
         " COALESCE(SUM(purchase_pence + fees_pence), 0) AS base_costs,"
         " COALESCE(SUM((SELECT COALESCE(SUM(p.qty * p.unit_cost_pence), 0)"
         "               FROM parts_used p WHERE p.item_id = items.id)), 0) AS parts_costs"
         " FROM items WHERE status = 'sold'"
     ).fetchone()
-    cost = row["base_costs"] + row["parts_costs"]
+    scrapped = db.execute(
+        "SELECT COUNT(*) AS scrapped, COALESCE(SUM(purchase_pence), 0) AS purchases,"
+        " COALESCE(SUM((SELECT COALESCE(SUM(p.qty * p.unit_cost_pence), 0)"
+        "               FROM parts_used p WHERE p.item_id = items.id)), 0) AS parts_costs"
+        " FROM items WHERE status = 'scrapped'"
+    ).fetchone()
+    cost = sold["base_costs"] + sold["parts_costs"]
+    loss = scrapped_loss(scrapped["purchases"], scrapped["parts_costs"])
     return {
-        "sold": row["sold"],
-        "revenue": row["revenue"],
+        "sold": sold["sold"],
+        "revenue": sold["revenue"],
         "cost": cost,
-        "profit": row["revenue"] - cost,
+        "scrapped": scrapped["scrapped"],
+        "scrapped_loss": loss,
+        "profit": sold["revenue"] - cost - loss,
     }

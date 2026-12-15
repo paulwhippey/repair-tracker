@@ -2,7 +2,7 @@
 
 A small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.
 
-> **Status: early development.** Phases 1 to 7 are done: login, items, the repair log, photos, the status flow, component stock, parts used, profit, the PDF library, search, CSV export, QR labels, and the install, backup and restore scripts for an Ubuntu host. Those scripts have not yet been run on real hardware. See [Roadmap](#roadmap).
+> **Status: early development.** Phases 1 to 7, 11 and 12 are done: login, items, the repair log, photos, the status flow, component stock, parts used, profit, the PDF library, search, CSV export, QR labels, sortable lists, a stage bar on each item, and the install, backup and restore scripts for an Ubuntu host. Those scripts have not yet been run on real hardware. See [Roadmap](#roadmap).
 
 The design favours clear, readable code over cleverness.
 
@@ -14,7 +14,7 @@ The design favours clear, readable code over cleverness.
 - **Stock control.** Components with part number, package, location, quantity and minimum level. Using a part on a repair deducts it from stock. A low-stock list shows what to reorder.
 - **PDF library.** Schematics and datasheets are uploaded once, tagged and viewed in the browser. Repairs and components link to a document, with an optional page number.
 - **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Items, components and stock history can be downloaded as CSV for a spreadsheet.
-- **Labels and scanning.** QR labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, showing the Item ID or part number in large type. Download the image and print it from the Nelko app. A phone camera reads the QR code and opens the item. Printing straight from the host over Bluetooth is planned.
+- **Labels and scanning.** QR labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, showing the Item ID or part number in large type. Download the image and print it from the Nelko app. A phone camera reads the QR code and opens the item. Printing straight from the host over Bluetooth is planned. Phase 10 will replace the QR codes with Code 128 barcodes for a USB scanner, because a QR code holding a web address is too big for these labels.
 - **Two user accounts.** Every change records who made it and when.
 - **Encrypted backups.** An automatic backup after each boot to an encrypted USB stick, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.
 
@@ -54,9 +54,13 @@ The app is for use on a home network only and is not meant to be exposed to the 
 | 6 | QR label images |
 | 7 | Install script, systemd, firewall, backup and restore |
 | 8 | Direct label printing over Bluetooth (optional) |
-| 9 | HTTPS with Caddy and in-app camera scanning |
+| 9 | HTTPS with Caddy |
+| 10 | Code 128 barcode labels and a USB scanner (planned) |
+| 11 | Sortable lists (done) |
+| 12 | Stage bar and status history (done) |
+| 13 | Reports page (done) |
 
-Phases 1 to 7 give a working first version over plain HTTP on the home network. Phase 8 adds direct label printing and phase 9 adds the in-app scanner, which needs HTTPS.
+Phases 1 to 7 give a working first version over plain HTTP on the home network. Phase 8 adds direct label printing and phase 9 adds HTTPS. Phases 11, 12 and 13 are done. Phase 10 is agreed but not started. It is described in `docs/design.md`, section 11, and `docs/scope.md`, "Planned changes".
 
 ## Running it locally for development
 
@@ -68,6 +72,7 @@ flask --app repair_tracker create-user yourname      # asks for a password of 12
 flask --app repair_tracker run                       # http://127.0.0.1:5000
 pytest                                               # run the tests
 flask --app repair_tracker check-stock                  # check the stock figures add up
+flask --app repair_tracker check-history                # check each item's status history agrees
 flask --app repair_tracker reindex-search               # rebuild the search tables if they ever seem wrong
 ```
 

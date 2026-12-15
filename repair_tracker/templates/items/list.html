@@ -1,27 +1,32 @@
 {% extends "base.html" %}
+{% from "_sort.html" import sort_th %}
 {% block title %}Items - Repair Tracker{% endblock %}
 {% block content %}
 <h1>Items</h1>
 <p><a class="button" href="{{ url_for('items.new_item') }}">Add an item</a>
    <a href="{{ url_for('search.export_items') }}">Download as CSV</a></p>
 <p class="filters">
-  <a href="{{ url_for('items.list_items') }}"{% if not status_filter %} aria-current="true"{% endif %}>All</a>
+  <a href="{{ url_for('items.list_items', **keep) }}"{% if not status_filter %} aria-current="true"{% endif %}>All</a>
   {% for s in statuses %}
-  <a href="{{ url_for('items.list_items', status=s) }}"{% if status_filter == s %} aria-current="true"{% endif %}>{{ s|status_label }}</a>
+  <a href="{{ url_for('items.list_items', status=s, **keep) }}"{% if status_filter == s %} aria-current="true"{% endif %}>{{ s|status_label }}</a>
   {% endfor %}
 </p>
 {% if rows %}
-<table>
-  <thead><tr><th>Code</th><th>Item ID</th><th>Make and model</th><th>Serial number</th><th>Status</th><th>Acquired</th></tr></thead>
+<table class="sortable">
+  <thead><tr>{% for head in heads %}{{ sort_th(head) }}{% endfor %}</tr></thead>
   <tbody>
   {% for row in rows %}
   <tr>
     <td><a href="{{ url_for('items.show_item', item_id=row['id']) }}">{{ item_code(row['id']) }}</a></td>
     <td><a href="{{ url_for('items.show_item', item_id=row['id']) }}">{{ row['item_ref'] }}</a></td>
-    <td>{{ row['make'] }} {{ row['model'] }}</td>
+    <td>{{ row['make'] }}</td>
+    <td>{{ row['model'] }}</td>
     <td>{{ row['serial_number'] }}</td>
     <td><span class="badge {{ row['status'] }}">{{ row['status']|status_label }}</span></td>
     <td>{{ row['acquired_on'] }}</td>
+    <td>{{ row['sold_on'] or '' }}</td>
+    <td>{{ row['purchase_pence']|pounds }}</td>
+    <td>{% if row['profit_pence'] is not none %}<span class="{{ 'gain' if row['profit_pence'] >= 0 else 'loss' }}">{{ row['profit_pence']|pounds }}</span>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

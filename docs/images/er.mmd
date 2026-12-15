@@ -4,6 +4,8 @@ erDiagram
   USERS ||--o{ NOTES : "writes"
   USERS ||--o{ STOCK_MOVEMENTS : "makes"
   ITEMS ||--o{ NOTES : "has"
+  ITEMS ||--o{ STATUS_CHANGES : "moves through"
+  USERS ||--o{ STATUS_CHANGES : "makes"
   ITEMS ||--o{ PHOTOS : "has"
   ITEMS ||--o{ PARTS_USED : "consumes"
   ITEMS ||--o{ STOCK_MOVEMENTS : "causes"
@@ -44,6 +46,14 @@ erDiagram
     text body
     int document_id FK "document entries only"
     int page "document entries only"
+    text created_at
+  }
+  STATUS_CHANGES {
+    int id PK
+    int item_id FK
+    text from_status "empty for the first row"
+    text to_status
+    int user_id FK "empty if worked out later"
     text created_at
   }
   PHOTOS {

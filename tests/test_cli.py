@@ -31,3 +31,35 @@ def test_create_user_command_reports_short_password(app, db):
     assert result.exit_code != 0
     assert "at least 12" in result.output
     assert db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+
+
+def _make_item(db):
+    from repair_tracker import items, users
+
+    uid = users.create_user(db, "alice", "correct horse battery")
+    return uid, items.create_item(
+        db,
+        uid,
+        {"make": "Marantz", "model": "2270", "fault": "", "purchase_pence": 0, "fees_pence": 0,
+         "acquired_on": "2026-12-01"},
+    )  # fmt: skip
+
+
+def test_check_history_command_passes_on_a_good_database(app, db):
+    from repair_tracker import items
+
+    uid, item = _make_item(db)
+    items.change_status(db, uid, item, "diagnosing", expected_from="acquired")
+    result = app.test_cli_runner().invoke(args=["check-history"])
+    assert result.exit_code == 0
+    assert "Status histories are consistent." in result.output
+
+
+def test_check_history_command_reports_a_mismatch(app, db):
+    _make_item(db)
+    db.execute("UPDATE items SET status = 'repaired'")
+    db.commit()
+    result = app.test_cli_runner().invoke(args=["check-history"])
+    assert result.exit_code != 0
+    assert "history ends at Acquired but the item is Repaired" in result.output
+    assert "1 problem(s) found." in result.output

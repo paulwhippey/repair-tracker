@@ -1,6 +1,7 @@
 """Web pages for items, their notes and their photos."""
 
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from flask import (
     Blueprint,
@@ -15,7 +16,20 @@ from flask import (
     url_for,
 )
 
-from . import auth, documents, images, items, profit, status, stock, views_labels
+from . import (
+    auth,
+    documents,
+    history,
+    images,
+    items,
+    listing,
+    profit,
+    sorting,
+    stages,
+    status,
+    stock,
+    views_labels,
+)
 from .db import get_db
 from .money import parse_pounds, pence_to_input
 
@@ -61,9 +75,25 @@ def list_items():
     status_filter = request.args.get("status") or None
     if status_filter is not None and status_filter not in status.STATUSES:
         abort(400, "Unknown status.")
-    rows = items.list_items(get_db(), status_filter)
+    try:
+        column, direction = sorting.parse(request.args, listing.ITEM_COLUMNS, *listing.ITEM_DEFAULT)
+    except sorting.SortError as problem:
+        abort(400, str(problem))
+    heads = sorting.headings(
+        listing.ITEM_COLUMNS,
+        column.key,
+        direction,
+        lambda **args: url_for("items.list_items", **args),
+        {"status": status_filter} if status_filter else {},
+    )
     return render_template(
-        "items/list.html", rows=rows, status_filter=status_filter, statuses=status.STATUSES
+        "items/list.html",
+        rows=listing.sorted_items(get_db(), status_filter, column, direction),
+        status_filter=status_filter,
+        statuses=status.STATUSES,
+        heads=heads,
+        # The filter links carry the sort with them, but only if one was chosen.
+        keep={"sort": column.key, "dir": direction} if "sort" in request.args else {},
     )
 
 
@@ -98,12 +128,17 @@ def new_item():
 def show_item(item_id: int):
     db = get_db()
     item = _get_item_or_404(item_id)
+    zone = ZoneInfo(current_app.config["TIMEZONE"])
+    bar = stages.build(
+        item["status"], history.list_changes(db, item_id), datetime.now(zone).date(), zone
+    )
     return render_template(
         "items/detail.html",
         item=item,
         code=items.item_code(item_id),
         notes=items.list_notes(db, item_id),
         photos=items.list_photos(db, item_id),
+        bar=bar,
         next_statuses=status.allowed_next(item["status"]),
         today=date.today().isoformat(),
         parts=stock.list_parts_used(db, item_id),

@@ -2,7 +2,7 @@
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from . import auth, documents, stock, views_labels
+from . import auth, documents, listing, sorting, stock, views_labels
 from .db import get_db
 from .money import parse_pounds
 
@@ -24,8 +24,25 @@ def _get_component_or_404(component_id: int):
 @bp.route("")
 def list_stock():
     low_only = request.args.get("low") == "1"
+    try:
+        column, direction = sorting.parse(
+            request.args, listing.STOCK_COLUMNS, *listing.STOCK_DEFAULT
+        )
+    except sorting.SortError as problem:
+        abort(400, str(problem))
+    heads = sorting.headings(
+        listing.STOCK_COLUMNS,
+        column.key,
+        direction,
+        lambda **args: url_for("stock.list_stock", **args),
+        {"low": 1} if low_only else {},
+    )
     return render_template(
-        "stock/list.html", rows=stock.list_components(get_db(), low_only), low_only=low_only
+        "stock/list.html",
+        rows=listing.sorted_components(get_db(), low_only, column, direction),
+        low_only=low_only,
+        heads=heads,
+        keep={"sort": column.key, "dir": direction} if "sort" in request.args else {},
     )
 
 
