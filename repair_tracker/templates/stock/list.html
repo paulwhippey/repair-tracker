@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_sort.html" import sort_th %}
 {% block title %}Stock - Repair Tracker{% endblock %}
 {% block content %}
 <h1>Stock</h1>
@@ -6,13 +7,15 @@
    <a href="{{ url_for('search.export_components') }}">Download stock as CSV</a>
    <a href="{{ url_for('search.export_movements') }}">Download stock history as CSV</a></p>
 <p class="filters">
-  <a href="{{ url_for('stock.list_stock') }}"{% if not low_only %} aria-current="true"{% endif %}>All</a>
-  <a href="{{ url_for('stock.list_stock', low=1) }}"{% if low_only %} aria-current="true"{% endif %}>Low stock</a>
+  <a href="{{ url_for('stock.list_stock', **keep) }}"{% if not low_only %} aria-current="true"{% endif %}>All</a>
+  <a href="{{ url_for('stock.list_stock', low=1, **keep) }}"{% if low_only %} aria-current="true"{% endif %}>Low stock</a>
 </p>
 {% if rows %}
-<table>
-  <thead><tr><th>Code</th><th>Part number</th><th>Description</th><th>Package</th><th>Location</th>
-    <th>In stock</th><th>Reorder at</th><th>Average cost</th></tr></thead>
+<table class="sortable">
+  <thead><tr>
+    {{ sort_th(heads[0]) }}{{ sort_th(heads[1]) }}<th>Description</th><th>Package</th>{{ sort_th(heads[2]) }}
+    {{ sort_th(heads[3]) }}<th>Reorder at</th>{{ sort_th(heads[4]) }}
+  </tr></thead>
   <tbody>
   {% for row in rows %}
   <tr{% if row['min_quantity'] > 0 and row['quantity'] <= row['min_quantity'] %} class="low"{% endif %}>

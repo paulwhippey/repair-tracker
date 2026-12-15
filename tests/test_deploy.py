@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -236,10 +237,12 @@ def test_a_second_backup_soon_after_is_skipped_unless_forced(host):
     assert again.returncode == 0
     assert len(backup.list_generations(host.mount)) == 1
     assert "No new backup needed" in host.status()["message"]
+    # A backup is named for the second it was made in, so wait for the next second. Without
+    # this the test fails now and then, when both runs land in the same second.
+    time.sleep(1.1)
     forced = host.run("backup.sh", "--force")
-    assert forced.returncode == 0
-    # Two backups in the same second would clash, so the run is allowed to be refused.
-    assert len(backup.list_generations(host.mount)) in (1, 2)
+    assert forced.returncode == 0, forced.stderr
+    assert len(backup.list_generations(host.mount)) == 2
 
 
 def test_a_backup_already_running_is_left_alone(host):

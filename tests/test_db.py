@@ -12,7 +12,7 @@ def test_migrations_apply_once(app):
 
 def test_migration_is_recorded(db):
     versions = [r["version"] for r in db.execute("SELECT version FROM schema_migrations")]
-    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006", "0007"]
+    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
 
 
 def test_database_uses_wal_mode(db):
@@ -26,7 +26,10 @@ def test_foreign_keys_are_enforced(db):
 
 
 def test_second_app_on_same_database_is_fine(app):
-    again = create_app({"TESTING": True, "SECRET_KEY": "k", "DATABASE": app.config["DATABASE"]})
+    again = create_app(
+        {"TESTING": True, "SECRET_KEY": "k", "DATABASE": app.config["DATABASE"]},
+        instance_path=app.instance_path,
+    )
     assert again is not app
 
 
@@ -216,7 +219,7 @@ def test_upgrading_fills_the_search_index_from_existing_data(tmp_path):
     conn.commit()
     conn.close()
 
-    assert db.migrate(path) == ["0007"]
+    assert db.migrate(path, target="0007") == ["0007"]
 
     conn = db.connect(path)
     assert (
@@ -286,7 +289,7 @@ def test_several_processes_starting_at_once_do_not_clash_over_migrations(tmp_pat
     applied = sorted(out.strip() for out, _ in results)
     # One process did all the work. The other three found nothing left to do.
     assert applied.count("") == 3
-    assert applied[-1] == "0001,0002,0003,0004,0005,0006,0007"
+    assert applied[-1] == "0001,0002,0003,0004,0005,0006,0007,0008"
 
 
 def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
@@ -311,5 +314,5 @@ def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
     _, error = worker.communicate(timeout=60)
     assert worker.returncode == 0, error
     conn = db.connect(path)
-    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 7
+    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 8
     conn.close()

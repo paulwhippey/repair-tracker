@@ -82,7 +82,7 @@ sudo repair-tracker-admin create-user yourname
 ```
 
 `repair-tracker-admin` runs the app's own commands as the app's user:
-`create-user`, `check-stock` and `reindex-search`.
+`create-user`, `check-stock`, `check-history` and `reindex-search`.
 
 ## 4. What the installer sets up
 
@@ -236,12 +236,15 @@ sudo systemctl restart repair-tracker     # after changing the env file
 journalctl -u repair-tracker -f           # watch the log
 sudo repair-tracker-backup --force        # back up now
 sudo repair-tracker-admin check-stock     # check the stock figures add up
+sudo repair-tracker-admin check-history   # check each item's status history agrees
 sudo repair-tracker-admin reindex-search  # rebuild search if it seems wrong
 sudo apt update && sudo apt upgrade       # Ubuntu security updates also happen by themselves
 ```
 
 To upgrade the app: update the project folder on the host (`git pull`), then run
-`sudo ./deploy/install.sh --yes` again.
+`sudo ./deploy/install.sh --yes` again. The installer copies the database first, and database changes run when the app starts.
+
+The upgrade that added the status history behind the stage bar (migration 0008) rebuilds each item's status history from the activity log. Afterwards run `sudo repair-tracker-admin check-history`. It should say the histories are consistent. If it names an item, open that item and compare the repair log with the bar. It means the log was missing a line, and the item's history was made to end in the right place.
 
 ## 10. Known limits
 

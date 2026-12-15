@@ -398,7 +398,46 @@ def test_totals_match_the_sum_of_each_items_profit(db, uid):
 
 
 def test_totals_with_nothing_sold(db):
-    assert profit.totals(db) == {"sold": 0, "revenue": 0, "cost": 0, "profit": 0}
+    assert profit.totals(db) == {
+        "sold": 0,
+        "revenue": 0,
+        "cost": 0,
+        "scrapped": 0,
+        "scrapped_loss": 0,
+        "profit": 0,
+    }
+
+
+def scrap(db, uid, item):
+    items.change_status(db, uid, item, "diagnosing", expected_from="acquired")
+    items.change_status(db, uid, item, "scrapped", expected_from="diagnosing")
+
+
+def test_a_scrapped_item_counts_as_a_loss_of_what_was_paid_and_the_parts(db, uid):
+    comp = make_component(db, uid, quantity=10, cost=125)
+    item = make_item(db, uid, purchase=2000, fees=300)
+    stock.use_part(db, uid, item, comp, 2)  # 250p of parts
+    scrap(db, uid, item)
+    totals = profit.totals(db)
+    assert totals["scrapped"] == 1
+    assert totals["scrapped_loss"] == 2250  # 2000 paid + 250 of parts, and not the 300 of fees
+    assert totals["profit"] == -2250
+
+
+def test_scrapping_counts_against_the_profit_from_sold_items(db, uid):
+    sold = make_item(db, uid, purchase=1000)
+    sell(db, uid, sold, 5000)  # a profit of 4000
+    lost = make_item(db, uid, purchase=1500)
+    scrap(db, uid, lost)
+    totals = profit.totals(db)
+    assert (totals["revenue"], totals["cost"], totals["scrapped_loss"]) == (5000, 1000, 1500)
+    assert totals["profit"] == 4000 - 1500
+
+
+def test_an_item_still_being_repaired_is_not_counted_either_way(db, uid):
+    make_item(db, uid, purchase=9999)
+    assert profit.totals(db)["profit"] == 0
+    assert profit.scrapped_loss(2000, 250) == 2250
 
 
 def test_two_people_taking_the_last_part_at_once_cannot_both_succeed(app, db, uid):

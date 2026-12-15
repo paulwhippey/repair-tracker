@@ -73,12 +73,21 @@ def _record_failure(db, username: str) -> None:
 
 
 def _safe_next(target: str | None) -> str:
-    """Only follow a redirect to a path on this site, never to another site."""
+    """Where to go after signing in.
+
+    That is the page the person was trying to reach, if it is a page on this site, and
+    otherwise the Items list. A redirect to another site is never followed. The home page
+    ("/") counts as "no particular page", because being sent to sign in from the bare address
+    should still end at the Items list.
+    """
+    landing = url_for("items.list_items")
     if not target:
-        return url_for("main.index")
+        return landing
     parts = urlparse(target)
     if parts.scheme or parts.netloc or not target.startswith("/") or target.startswith("//"):
-        return url_for("main.index")
+        return landing
+    if parts.path == "/":
+        return landing
     return target
 
 

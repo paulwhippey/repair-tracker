@@ -13,7 +13,7 @@ from flask import (
     url_for,
 )
 
-from . import auth, documents, images
+from . import auth, documents, images, listing, sorting
 from .db import get_db
 
 bp = Blueprint("documents", __name__)
@@ -39,8 +39,25 @@ def list_documents():
             tag = documents.normalise_tag(tag)
         except ValueError:
             abort(400, "Unknown tag.")
+    try:
+        column, direction = sorting.parse(
+            request.args, listing.DOCUMENT_COLUMNS, *listing.DOCUMENT_DEFAULT
+        )
+    except sorting.SortError as problem:
+        abort(400, str(problem))
+    heads = sorting.headings(
+        listing.DOCUMENT_COLUMNS,
+        column.key,
+        direction,
+        lambda **args: url_for("documents.list_documents", **args),
+        {"tag": tag} if tag else {},
+    )
     return render_template(
-        "documents/list.html", rows=documents.list_documents(get_db(), tag or None), tag=tag
+        "documents/list.html",
+        rows=listing.sorted_documents(get_db(), tag or None, column, direction),
+        tag=tag,
+        heads=heads,
+        keep={"sort": column.key, "dir": direction} if "sort" in request.args else {},
     )
 
 

@@ -131,3 +131,113 @@ def movements_csv(db: sqlite3.Connection) -> str:
         for row in rows
     ]
     return _csv(header, body)
+
+
+# --- the Reports page downloads --------------------------------------------------------
+
+
+def _average(days: float | None) -> str:
+    return "" if days is None else f"{days:.1f}"
+
+
+def report_money_csv(data: dict) -> str:
+    header = [
+        "Month", "Money in (sales)", "Purchases", "Fees", "Parts bought", "Money out",
+        "Money in less money out",
+    ]  # fmt: skip
+    rows = [
+        [
+            m["key"], _money(m["sales"]), _money(m["purchases"]), _money(m["fees"]),
+            _money(m["parts_bought"]), _money(m["money_out"]), _money(m["cash"]),
+        ]
+        for m in data["months"]
+    ]  # fmt: skip
+    t = data["totals"]
+    rows.append(
+        [
+            "Total", _money(t["sales"]), _money(t["purchases"]), _money(t["fees"]),
+            _money(t["parts_bought"]), _money(t["money_out"]), _money(t["cash"]),
+        ]
+    )  # fmt: skip
+    return _csv(header, rows)
+
+
+def report_profit_csv(data: dict) -> str:
+    header = [
+        "Month", "Items sold", "Sales", "Cost of items sold", "Items scrapped",
+        "Loss from scrapped items", "Profit",
+    ]  # fmt: skip
+    rows = [
+        [
+            m["key"], m["sold"], _money(m["sales"]), _money(m["cost_of_sold"]), m["scrapped"],
+            _money(m["scrapped_loss"]), _money(m["profit"]),
+        ]
+        for m in data["months"]
+    ]  # fmt: skip
+    t = data["totals"]
+    rows.append(
+        [
+            "Total", t["sold"], _money(t["sales"]), _money(t["cost_of_sold"]), t["scrapped"],
+            _money(t["scrapped_loss"]), _money(t["profit"]),
+        ]
+    )  # fmt: skip
+    return _csv(header, rows)
+
+
+def report_parts_by_month_csv(data: dict) -> str:
+    header = ["Month", "Parts bought (stock received)", "Parts used on repairs"]
+    rows = [[m["key"], _money(m["parts_bought"]), _money(m["parts_used"])] for m in data["months"]]
+    t = data["totals"]
+    rows.append(["Total", _money(t["parts_bought"]), _money(t["parts_used"])])
+    return _csv(header, rows)
+
+
+def report_parts_used_csv(data: dict) -> str:
+    """Every part, most used first, and then the parts that were not used at all this year."""
+    header = [
+        "Part number", "Description", "Times used", "Quantity used", "Cost of parts used",
+        "In stock now",
+    ]  # fmt: skip
+    rows = [
+        [
+            safe_text(p["part_number"]), safe_text(p["description"]), p["uses"], p["quantity"],
+            _money(p["cost"]), p["in_stock"],
+        ]
+        for p in data["parts_ranking"]
+    ]  # fmt: skip
+    rows += [
+        [safe_text(p["part_number"]), safe_text(p["description"]), 0, 0, _money(0), p["in_stock"]]
+        for p in data["parts_unused"]
+    ]
+    return _csv(header, rows)
+
+
+def report_repairs_csv(data: dict) -> str:
+    header = [
+        "Month", "Items acquired", "Items repaired", "Average days to repair", "Items sold",
+        "Average days to sell", "Items scrapped",
+    ]  # fmt: skip
+    rows = [
+        [
+            m["key"], m["acquired"], m["repaired"], _average(m["days_to_repair"]), m["sold"],
+            _average(m["days_to_sell"]), m["scrapped"],
+        ]
+        for m in data["months"]
+    ]  # fmt: skip
+    t = data["totals"]
+    rows.append(
+        [
+            "Total", t["acquired"], t["repaired"], _average(t["days_to_repair"]), t["sold"],
+            _average(t["days_to_sell"]), t["scrapped"],
+        ]
+    )  # fmt: skip
+    return _csv(header, rows)
+
+
+REPORT_DOWNLOADS = {
+    "money": report_money_csv,
+    "profit": report_profit_csv,
+    "parts-by-month": report_parts_by_month_csv,
+    "parts-used": report_parts_used_csv,
+    "repairs": report_repairs_csv,
+}

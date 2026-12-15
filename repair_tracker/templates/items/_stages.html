@@ -1,0 +1,35 @@
+{# The stage bar. It only shows where the item is. Changing status is done with the drop-down
+   below it. Needs: bar (from stages.build). #}
+<section class="process" aria-label="Where this item is in the repair">
+<ol class="stages{% if bar.stopped %} stopped{% endif %}">
+  {% for st in bar.stages %}
+  <li class="stage {{ st.state }}"{% if st.state in ('current', 'hold') %} aria-current="step"{% endif %}>
+    <span class="marker" aria-hidden="true">{% if st.state in ('done', 'stopped-done') %}&#10003;{% else %}{{ loop.index }}{% endif %}</span>
+    <span class="body">
+      <span class="name">{{ st.label }}</span>
+      <span class="sr-only">
+        {% if st.state == 'done' or st.state == 'stopped-done' %}completed{% elif st.state == 'current' %}current stage{% elif st.state == 'hold' %}current stage, on hold{% elif st.state == 'todo' %}not reached yet{% else %}not reached{% endif %}
+      </span>
+      {% if st.state == 'hold' %}
+      <span class="note hold-note">Waiting for parts{% if bar.hold_days is not none %}, {{ bar.hold_days|days_text }}{% endif %}</span>
+      {% endif %}
+      {% if st.entered %}
+      <span class="note">{{ st.entered|short_date }}</span>
+      {% endif %}
+      {% if st.days is not none and st.state in ('current', 'hold') %}
+      <span class="note">{% if st.state == 'current' %}here for {{ st.days|days_text }}{% else %}in this stage {{ st.days|days_text }}{% endif %}</span>
+      {% endif %}
+    </span>
+  </li>
+  {% endfor %}
+  {% if bar.stopped %}
+  <li class="stage scrapped-end">
+    <span class="marker" aria-hidden="true">&#10007;</span>
+    <span class="body">
+      <span class="name">Scrapped</span>
+      {% if bar.scrapped_on %}<span class="note">{{ bar.scrapped_on|short_date }}</span>{% endif %}
+    </span>
+  </li>
+  {% endif %}
+</ol>
+</section>

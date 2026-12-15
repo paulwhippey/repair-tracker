@@ -6,7 +6,7 @@ import click
 from flask import Flask
 from flask.cli import with_appcontext
 
-from . import search, stock, users
+from . import history, search, stock, users
 from .db import get_db
 
 
@@ -47,6 +47,18 @@ def check_stock_command() -> None:
     click.echo("Stock figures are consistent.")
 
 
+@click.command("check-history")
+@with_appcontext
+def check_history_command() -> None:
+    """Check that every item's status history agrees with its status and with the flow."""
+    problems = history.check_consistency(get_db())
+    if problems:
+        for problem in problems:
+            click.echo(problem)
+        raise click.ClickException(f"{len(problems)} problem(s) found.")
+    click.echo("Status histories are consistent.")
+
+
 @click.command("reindex-search")
 @with_appcontext
 def reindex_search_command() -> None:
@@ -58,4 +70,5 @@ def reindex_search_command() -> None:
 def init_app(app: Flask) -> None:
     app.cli.add_command(create_user_command)
     app.cli.add_command(check_stock_command)
+    app.cli.add_command(check_history_command)
     app.cli.add_command(reindex_search_command)

@@ -15,13 +15,14 @@ from . import (
     csrf,
     db,
     items,
-    main,
     money,
+    stages,
     status,
     stock,
     views_documents,
     views_items,
     views_labels,
+    views_reports,
     views_search,
     views_stock,
 )
@@ -93,7 +94,7 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     csrf.init_app(app)
     cli.init_app(app)
     app.register_blueprint(auth.bp)
-    app.register_blueprint(main.bp)
+    app.register_blueprint(views_reports.bp)
     app.register_blueprint(views_items.bp)
     app.register_blueprint(views_stock.bp)
     app.register_blueprint(views_documents.bp)
@@ -116,6 +117,8 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         }
 
     app.jinja_env.filters["pounds"] = money.format_pence
+    app.jinja_env.filters["days_text"] = stages.days_text
+    app.jinja_env.filters["short_date"] = stages.short_date
     app.jinja_env.filters["local_time"] = local_time
     app.jinja_env.filters["status_label"] = status.LABELS.get
     app.jinja_env.globals["item_code"] = items.item_code

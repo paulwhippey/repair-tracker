@@ -139,13 +139,28 @@ def test_edit_form_is_filled_in(signed_in):
 # --- status ---------------------------------------------------------------------------
 
 
-def status_options(html):
-    """The choices in the status drop-down, as (value, selected) pairs."""
-    select = re.search(r'<select name="new_status">(.*?)</select>', html, re.S).group(1)
-    return re.findall(r'<option value="(\w+)"( selected)?>', select)
+def status_form(html, item_id):
+    """The status drop-down's form, or None if the page has none."""
+    for form in re.findall(r"<form[^>]*>.*?</form>", html, re.S):
+        if f'action="/items/{item_id}/status"' in form:
+            return form
+    return None
 
 
-def test_status_dropdown_shows_current_status_and_only_allowed_moves(signed_in):
+def status_options(html, item_id=1):
+    """The choices in the status drop-down, as (value, selected) pairs. Empty if there is none."""
+    form = status_form(html, item_id)
+    if form is None:
+        return []
+    return re.findall(r'<option value="(\w+)"( selected)?>', form)
+
+
+def status_choices(html, item_id=1):
+    """The statuses the drop-down offers to move to, leaving out the one it is already in."""
+    return [value for value, selected in status_options(html, item_id) if not selected]
+
+
+def test_the_drop_down_shows_the_current_status_and_only_the_moves_the_flow_allows(signed_in):
     item_id = add_item(signed_in)
     html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
     assert status_options(html) == [("acquired", " selected"), ("diagnosing", "")]
@@ -153,7 +168,33 @@ def test_status_dropdown_shows_current_status_and_only_allowed_moves(signed_in):
     assert 'name="sale"' not in html  # the sale fields only appear when Sold is a choice
 
 
-def test_sale_fields_appear_once_sold_is_a_choice(signed_in):
+def test_scrapping_and_waiting_for_parts_are_in_the_drop_down_while_diagnosing(signed_in):
+    item_id = add_item(signed_in)
+    post(
+        signed_in,
+        f"/items/{item_id}/status",
+        {"from_status": "acquired", "new_status": "diagnosing"},
+        page=f"/items/{item_id}",
+    )
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert status_options(html) == [
+        ("diagnosing", " selected"),
+        ("waiting_for_parts", ""),
+        ("repaired", ""),
+        ("scrapped", ""),
+    ]
+    assert "Scrapped is final" in html  # a warning, since a scrapped item cannot be moved on
+
+
+def test_scrapped_is_not_offered_from_other_statuses(signed_in):
+    item_id = add_item(signed_in)
+    assert "scrapped" not in status_choices(
+        signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    )
+    assert "Scrapped is final" not in signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+
+
+def test_the_sale_fields_appear_once_sold_is_a_choice(signed_in):
     item_id = add_item(signed_in)
     url = f"/items/{item_id}/status"
     for current, new in [
@@ -164,7 +205,7 @@ def test_sale_fields_appear_once_sold_is_a_choice(signed_in):
         post(signed_in, url, {"from_status": current, "new_status": new})
     html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
     assert status_options(html) == [("listed", " selected"), ("sold", "")]
-    assert 'name="sale"' in html
+    assert 'name="sale"' in html and 'name="sold_on"' in html
 
 
 def test_choosing_the_current_status_changes_nothing(signed_in):
@@ -194,8 +235,9 @@ def test_choosing_sold_without_a_price_asks_for_one(signed_in):
         {"from_status": "listed", "new_status": "sold", "sale": "", "sold_on": "2026-12-10"},
         follow_redirects=True,
     )
-    assert "Enter an amount in pounds" in response.get_data(as_text=True)
-    assert "Listed (current)" in response.get_data(as_text=True)
+    html = response.get_data(as_text=True)
+    assert "Enter an amount in pounds" in html
+    assert status_options(html) == [("listed", " selected"), ("sold", "")]  # still listed
 
 
 def test_no_status_form_once_an_item_is_sold(signed_in):
@@ -212,7 +254,8 @@ def test_no_status_form_once_an_item_is_sold(signed_in):
         url,
         {"from_status": "listed", "new_status": "sold", "sale": "50", "sold_on": "2026-12-10"},
     )
-    assert "Change status" not in signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    html = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
+    assert status_form(html, item_id) is None and 'name="sale"' not in html
 
 
 # --- serial number and repair seal ----------------------------------------------------
@@ -351,7 +394,7 @@ def test_full_life_of_an_item_ends_in_a_sale(signed_in):
     )
     page = signed_in.get(f"/items/{item_id}").get_data(as_text=True)
     assert "£120.00 on 2026-12-10" in page
-    assert "Change status" not in page
+    assert status_form(page, item_id) is None
     # A sold item shows its sale details when edited.
     edit = signed_in.get(f"/items/{item_id}/edit").get_data(as_text=True)
     assert 'value="120.00"' in edit
@@ -560,7 +603,7 @@ def test_duplicate_item_id_shows_an_error(signed_in):
 def test_list_shows_item_id_and_code(signed_in):
     add_item(signed_in)
     html = page_text(signed_in, "/items")
-    assert "<th>Item ID</th>" in html
+    assert ">Item ID</a></th>" in html  # a clickable heading
     assert "202612010001" in html
     assert "R-0001" in html
 

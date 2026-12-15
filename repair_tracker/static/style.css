@@ -3,7 +3,7 @@ header { display: flex; justify-content: space-between; align-items: center;
          padding: 0.75rem 1rem; background: #1f3a4d; color: #fff; }
 header a { color: #fff; text-decoration: none; font-weight: 600; }
 .signout { display: flex; gap: 0.75rem; align-items: center; margin: 0; }
-main { max-width: 40rem; margin: 1.5rem auto; padding: 0 1rem; }
+main { max-width: 88rem; margin: 1.5rem auto; padding: 0 1.5rem; }
 form { display: grid; gap: 0.75rem; max-width: 22rem; }
 label { display: grid; gap: 0.25rem; }
 input { padding: 0.5rem; font-size: 1rem; }
@@ -34,7 +34,7 @@ form.inline { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; max
 .flash.success { background: #e3f3e6; color: #1d4a28; }
 small { color: #555; }
 textarea { font: inherit; padding: 0.5rem; }
-header nav { display: flex; gap: 1rem; margin-right: auto; margin-left: 1.5rem; }
+header nav { display: flex; gap: 1rem; margin-right: auto; }
 tr.low td { background: #fdf3e0; }
 .low-link { color: #7a4a00; font-weight: 600; }
 .gain { color: #1d6b32; }
@@ -54,3 +54,84 @@ header form.search input { padding: 0.3rem 0.5rem; font-size: 0.9rem; }
 mark { background: #ffe58a; padding: 0 0.1rem; }
 img.label { border: 1px solid #bbb; background: #fff; image-rendering: pixelated; }
 .banner { margin: 0; border-radius: 0; padding: 0.6rem 1rem; font-weight: 600; }
+th a.sort { color: inherit; text-decoration: none; white-space: nowrap; }
+th a.sort:hover, th a.sort:focus { text-decoration: underline; }
+th[aria-sort] { background: #e9eef2; }
+
+/* --- The stage bar on the item page. It is for looking at, and has nothing to click. --- */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+           clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.process { margin: 1rem 0 1rem; }
+ol.stages { list-style: none; display: flex; margin: 0; padding: 0; --point: 24px; --gap: 5px; }
+/* Each stage is an arrow pointing right. The outer shape is the edge colour, and a slightly
+   smaller copy of the same shape on top (::before) is the fill, which leaves an outline. */
+.stage { --edge: #c9d2d9; --fill: #fff; --ring: 3px;
+         --shape: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%,
+                          calc(100% - var(--point)) 100%, 0 100%, var(--point) 50%);
+         position: relative; flex: 1 1 0; min-width: 0; display: flex; gap: 0.6rem;
+         align-items: flex-start; background: var(--edge); clip-path: var(--shape);
+         padding: 0.8rem calc(var(--point) + 0.5rem) 0.8rem calc(var(--point) + 0.6rem);
+         margin-left: calc(var(--point) * -1 + var(--gap)); min-height: 4.4rem; }
+.stage::before { content: ""; position: absolute; inset: var(--ring); background: var(--fill);
+                 clip-path: var(--shape); z-index: 0; }
+.stage > * { position: relative; z-index: 1; }
+/* The first stage has a flat left edge, with no notch. */
+.stage:first-child { margin-left: 0; padding-left: 1rem;
+    --shape: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%); }
+.stage .body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.stage .name { font-weight: 700; }
+.stage .marker { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: flex;
+                 align-items: center; justify-content: center; font-weight: 700;
+                 background: #e4e8ec; color: #1f3a4d; }
+.stage .note { font-size: 0.8rem; color: #444; }
+.stage.todo { color: #555; }
+.stage.done { --edge: #2d7a46; --fill: #f1f8f3; }
+.stage.done .marker { background: #2d7a46; color: #fff; }
+.stage.current { --edge: #1f3a4d; --fill: #e8eff5; --ring: 5px; }
+.stage.current .marker { background: #1f3a4d; color: #fff; }
+.stage.hold { --edge: #b36b00; --fill: #fff3dc; --ring: 5px; }
+.stage.hold .marker { background: #b36b00; color: #fff; }
+.stage .hold-note { color: #7a4a00; font-weight: 700; }
+ol.stages.stopped .stage:not(.scrapped-end) { --edge: #bbb; --fill: #eee; color: #666; }
+ol.stages.stopped .stage.stopped-done .marker { background: #888; color: #fff; }
+/* Scrapped ends the line: a notch to take the arrow before it, and a flat right edge. */
+.stage.scrapped-end { flex: 0 0 auto; --edge: #8a1c1c; --fill: #fdeaea; color: #7a1c1c;
+    padding-right: 1.2rem;
+    --shape: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--point) 50%); }
+.stage.scrapped-end .marker { background: #8a1c1c; color: #fff; }
+.status-form { margin: 0 0 1.25rem; }
+
+/* --- The item page: details down the left, panels on the right --- */
+.item-layout { display: grid; grid-template-columns: 24rem minmax(0, 1fr); gap: 1.25rem;
+               align-items: stretch; }
+.item-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+/* The four small panels sit in two columns, each a stack, so a short panel leaves no gap. */
+.panel-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+.panel-column { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+.panel { break-inside: avoid; margin-bottom: 1.25rem; }
+.panel { background: #fff; border: 1px solid #d5dbe0; border-radius: 6px; padding: 1rem 1.25rem; min-width: 0; }
+.panel h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.panel h2:not(:first-child) { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #e3e8ec; }
+.panel .log { margin: 1rem 0 0; }
+.panel .log li { background: #f6f6f4; }
+.panel table { background: none; }
+.item-details .details { grid-template-columns: 8.5rem minmax(0, 1fr); margin: 0; }
+.item-details .details dd { overflow-wrap: anywhere; }
+/* On a narrower window the columns stack, instead of squeezing. */
+@media (max-width: 75rem) { .item-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 55rem) { .panel-columns { grid-template-columns: minmax(0, 1fr); } }
+
+/* --- Reports --- */
+.years { display: flex; gap: 1rem; margin: 0 0 1rem; }
+.report-panels { display: flex; flex-direction: column; gap: 1.25rem; }
+.num { text-align: right; }
+.note { color: #555; font-size: 0.9rem; }
+tfoot th { border-top: 2px solid #999; }
+.chart { width: 100%; height: auto; }
+.chart .grid { stroke: #e3e8ec; stroke-width: 1; }
+.chart .axis { stroke: #888; stroke-width: 1; }
+.chart .tick, .chart .label, .chart .key { font-size: 12px; fill: #444; }
+.chart .bar-in, .chart .bar-gain, .chart .bar-repaired { fill: #1d6b32; }
+.chart .bar-out, .chart .bar-loss { fill: #8a1c1c; }
+.chart .bar-bought, .chart .bar-acquired { fill: #2b5d9b; }
+.chart .bar-used, .chart .bar-sold { fill: #c9801c; }

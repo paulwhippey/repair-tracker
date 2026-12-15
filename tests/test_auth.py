@@ -1,5 +1,6 @@
 import stat
 
+import pytest
 from conftest import PASSWORD, get_csrf_token, log_in
 
 from repair_tracker import create_app
@@ -20,7 +21,7 @@ def test_successful_login_shows_the_home_page(client, user):
     assert response.status_code == 302
     page = client.get("/")
     assert page.status_code == 200
-    assert "Welcome, alice" in page.get_data(as_text=True)
+    assert "<h1>Reports</h1>" in page.get_data(as_text=True)
 
 
 def test_wrong_password_is_refused(client, user):
@@ -116,7 +117,7 @@ def test_redirect_after_login_stays_on_this_site(app, user):
         token = get_csrf_token(client)
         data = {"username": "alice", "password": PASSWORD, "csrf_token": token}
         response = client.post(f"/login?next={bad}", data=data)
-        assert response.headers["Location"] == "/"
+        assert response.headers["Location"] == "/items"
 
 
 def test_redirect_after_login_follows_local_path(client, user):
@@ -167,3 +168,52 @@ def test_secret_key_can_come_from_the_environment(tmp_path, monkeypatch):
         {"TESTING": True, "DATABASE": str(tmp_path / "x.db")}, instance_path=str(tmp_path / "i")
     )
     assert app.config["SECRET_KEY"] == "from-the-environment"
+
+
+# --- where sign-in lands --------------------------------------------------------------
+
+
+def test_signing_in_lands_on_the_items_list(client, user):
+    response = log_in(client)
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/items"
+    assert "Items" in client.get(response.headers["Location"]).get_data(as_text=True)
+
+
+def test_the_bare_address_while_signed_out_still_ends_at_the_items_list(client, user):
+    # Opening the site's address sends you to sign in, remembering "/" as the way back.
+    first = client.get("/")
+    assert first.headers["Location"] == "/login?next=/"
+    token = get_csrf_token(client, "/login")
+    response = client.post(
+        "/login?next=/", data={"username": "alice", "password": PASSWORD, "csrf_token": token}
+    )
+    assert response.headers["Location"] == "/items"
+
+
+@pytest.mark.parametrize("nxt", ["/", "/?x=1", "", "//evil.example", "https://evil.example"])
+def test_next_values_that_mean_no_particular_page_land_on_the_items_list(client, user, nxt):
+    token = get_csrf_token(client)
+    data = {"username": "alice", "password": PASSWORD, "csrf_token": token}
+    response = client.post(f"/login?next={nxt}", data=data)
+    assert response.headers["Location"] == "/items"
+
+
+@pytest.mark.parametrize("nxt", ["/stock", "/documents", "/items/1", "/go/R-0001", "/search?q=x"])
+def test_a_particular_page_on_this_site_is_still_where_you_go_after_signing_in(client, user, nxt):
+    token = get_csrf_token(client)
+    data = {"username": "alice", "password": PASSWORD, "csrf_token": token}
+    response = client.post(f"/login?next={nxt}", data=data)
+    assert response.headers["Location"] == nxt
+
+
+def test_the_home_page_is_still_there_for_a_signed_in_user(client, user):
+    log_in(client)
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "<h1>Reports</h1>" in response.get_data(as_text=True)
+
+
+def test_there_is_no_brand_link_in_the_header(client, user):
+    log_in(client)
+    assert 'class="brand"' not in client.get("/items").get_data(as_text=True)
