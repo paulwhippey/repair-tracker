@@ -9,14 +9,14 @@ flowchart LR
     end
     D[("/var/lib/repair-tracker<br/>database, photos, PDFs, status file")]
     T["backup timer"]
-    B["backup.sh as root<br/>unlock, mount, lock"]
+    B["backup.sh as root<br/>make the backup folder"]
     K["backup tool as repairtracker"]
   end
-  U["Encrypted USB stick<br/>plugged in only for backups"]
+  U["/var/backups/repair-tracker<br/>backups on the local disk"]
   P --> FW --> G
   G --> D
   T --> B --> K
   K -->|"read"| D
-  B -->|"LUKS open, mount"| U
+  B -->|"make folder"| U
   K -->|"write backups"| U
   K -.->|"status file"| D

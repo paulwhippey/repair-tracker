@@ -9,7 +9,7 @@ flowchart LR
       F["Uploads<br/>photos and PDFs"]
       T["Backup timer<br/>runs after boot"]
     end
-    U["Encrypted USB stick<br/>LUKS ext4"]
+    U["Backup folder<br/>local disk"]
   end
   N["Nelko P21<br/>label printer"]
   P -->|"HTTPS"| C
@@ -19,6 +19,6 @@ flowchart LR
   A --> F
   T -->|"copies"| D
   T -->|"copies"| F
-  T -->|"mount, copy, unmount"| U
+  T -->|"copy"| U
   A -.->|"Bluetooth RFCOMM, optional"| N
   P -.->|"label image via Nelko app, fallback"| N

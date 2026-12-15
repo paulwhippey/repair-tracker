@@ -364,7 +364,7 @@ def test_restoring_something_that_does_not_exist_names_what_there_is(data, stick
         backup.BackupError, match="no backup called 20200101T000000Z.*Available: 2026"
     ):
         backup.restore(tmp_path / "x", stick, "20200101T000000Z")
-    with pytest.raises(backup.BackupError, match="no backups on the stick"):
+    with pytest.raises(backup.BackupError, match="no backups in the backup folder"):
         backup.restore(tmp_path / "x", tmp_path / "empty", "latest")
 
 

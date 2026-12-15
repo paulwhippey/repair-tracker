@@ -20,7 +20,7 @@ Two people, each with their own login. Every change records who made it and when
 6. Labels. (Phase 10 replaces the QR code with a Code 128 barcode.) QR labels for items and stock bins, sized 14 x 40 mm for the Nelko P21. Each shows a QR code, the Item ID or part number in large type, the code, and the make and model or the location. The app produces the image as it reads (320 x 96 pixels) and turned a quarter turn either way (96 x 320 pixels), to download and print from the Nelko app. A later step adds a Print label button that sends the label to the P21 over Bluetooth from the host.
 7. Scanning. (Phase 10 drops phone scanning and adds a USB scanner on the iMac.) The phone's normal camera app reads the QR codes, which open the item or component. The address in the code comes from a base URL setting. In-app camera scanning on iPhone and Android follows once HTTPS is in place.
 8. Start on boot. The app starts automatically after boot and restarts if it fails, from a systemd service in a sandbox. An install script sets this up on Ubuntu 24.04 and can be run again to upgrade.
-9. Backups. An automatic backup shortly after each boot (and daily while the host stays on) to an encrypted USB stick, with the newest 10 kept, checksums on everything, a restore script that checks the backup before changing anything, a way to test a restore without touching live data, and a warning at the top of every page when the stick is missing or a backup fails.
+9. Backups. An automatic backup shortly after each boot (and daily while the host stays on) to a folder on the host's local disk (changed from an encrypted USB stick), with the newest 10 kept, checksums on everything, a restore script that checks the backup before changing anything, a way to test a restore without touching live data, and a warning at the top of every page when a backup fails or is overdue.
 10. Security hardening appropriate to a home network: a firewall, key-only SSH where a key exists, the app confined to its own user and folder, and automatic security updates.
 11. Search from a box on every page, across Item IDs, makes, models, serial numbers, faults, seal details, repair logs, part numbers, component details and document titles and tags. Words can be part of a word. Results are grouped and highlighted.
 12. CSV export of items, components and stock movements, for spreadsheets.
@@ -101,7 +101,7 @@ The app will be used from the workshop iMac, with a USB barcode scanner (keyboar
 | Front end | Server-rendered HTML, no npm | Removes the JavaScript supply chain risk |
 | Dependencies | Ubuntu apt packages where possible, pinned and hashed PyPI otherwise | Security updates arrive automatically |
 | Operating system | Ubuntu 24.04.5 LTS (Python 3.12.3) | Long security support. Matches the Ubuntu 24.04 runner used by CI |
-| Backup target | LUKS-encrypted ext4 USB stick | Encrypted and kept offline except during backup |
+| Backup target | A folder on the host's local disk | Simple, with nothing to plug in. Changed from an encrypted USB stick. It does not protect against the disk failing, so the folder should be copied elsewhere now and then |
 | HTTPS | Later phase, Caddy with a local certificate authority | The sign-in is plain text on the home network without it. In-app camera scanning, which also needed it, is dropped |
 | Scanning (planned) | USB barcode scanner in keyboard mode, Code 128 labels | Small labels cannot hold a QR code with a web address. A barcode of just the code is smaller, and the scanner needs no app changes beyond the search box |
 | Charts (planned) | Server-drawn SVG | No JavaScript library to maintain, and the app's security policy blocks inline styles, which SVG attributes avoid |
@@ -125,7 +125,6 @@ The first three were settled and built into the reports page (phase 13) as the d
 - The Nelko P21 prints at 203 dpi with a 96-dot (12 mm) wide head, so a 14 x 40 mm label is a 96 x 320 pixel image. This comes from a community reverse-engineering project (merlinschumacher/nelko-p21-print), not from Nelko. Verify by printing one test label.
 - The host is an Intel NUC5i3RYK (i3 CPU, 8 GB RAM, 111.8 GB SSD) running Ubuntu 24.04.5 LTS with Python 3.12.3. Updates have been applied, and `bluetoothctl` reports a Bluetooth controller. The CMOS battery has been replaced, so the clock should survive power-off.
 - The host is powered on only when needed, so backups run at boot, not on a schedule.
-- Where the recovery passphrase for the encrypted stick will be stored.
 - The barcode scanner (on its way) supports keyboard mode and Code 128, and sends Enter after each scan. Check the iMac's port type, as current iMacs have USB-C only.
 - The smallest Code 128 size that prints and scans reliably on the P21 is not known yet. It is expected to be 2 dots a bar (0.25 mm). A test label settles it.
 
@@ -133,8 +132,8 @@ The first three were settled and built into the reports page (phase 13) as the d
 
 - A repair can be created, annotated, linked to a datasheet, completed and sold, with the profit shown correctly.
 - Using a part reduces stock by the right amount, and never takes it below zero.
-- The app and backup both work after a cold boot with no manual steps beyond plugging in the stick.
-- A restore from the USB stick onto a fresh host is tested once and works.
+- The app and backup both work after a cold boot with no manual steps beyond installing.
+- A restore from a backup folder onto a fresh host is tested once and works.
 - The app is not reachable from the guest network.
 - Planned: scanning a printed label with the scanner opens the right item or component, and a label printed at the chosen size scans first time.
 - The reports page totals match the profit on the item pages and in the CSV export.

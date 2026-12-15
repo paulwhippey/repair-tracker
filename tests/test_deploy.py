@@ -1,7 +1,7 @@
 """Tests for the shell scripts and systemd files in deploy/.
 
-The scripts need root, a real USB stick and systemd, which a test machine does not have. So
-the tests put fake versions of cryptsetup, mount, runuser, systemctl and so on at the front of
+The scripts need root and systemd, which a test machine does not have. So
+the tests put fake versions of runuser, systemctl, chown and so on at the front of
 the PATH. The fakes write each call to a log, which shows what the script did and in what
 order. Everything the scripts hand to Python (the actual backup and restore) runs for real.
 """
@@ -31,20 +31,6 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 FAKES = {
     # Each fake logs its own name and arguments. State files stand in for what the real
     # commands would change.
-    "cryptsetup": """
-echo "cryptsetup $*" >> "$FAKE_LOG"
-if [ "$1" = open ] && [ "${FAKE_CRYPTSETUP_FAIL:-0}" = 1 ]; then exit 2; fi
-exit 0
-""",
-    "mount": """
-echo "mount $*" >> "$FAKE_LOG"
-if [ "${FAKE_MOUNT_FAIL:-0}" = 1 ]; then exit 32; fi
-exit 0
-""",
-    "umount": """
-echo "umount $*" >> "$FAKE_LOG"
-exit 0
-""",
     "chown": """
 echo "chown $*" >> "$FAKE_LOG"
 exit 0
@@ -76,7 +62,7 @@ exit 0
 
 @pytest.fixture
 def host(tmp_path):
-    """A pretend host: data folder, stick, fake commands and a config pointing at them."""
+    """A pretend host: data folder, backup folder, fake commands and a config pointing at them."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     for name, body in FAKES.items():
@@ -98,15 +84,10 @@ def host(tmp_path):
     conn.close()
     images.store(str(data / "uploads"), PNG, "png", folder="photos")
 
-    device = tmp_path / "fake-device"
-    device.write_text("a stick")
-    mount = tmp_path / "mnt"
-    mount.mkdir()
-    keyfile = tmp_path / "backup.key"
-    keyfile.write_text("key")
+    backups = tmp_path / "backups"
     config = tmp_path / "backup.conf"
     config.write_text(
-        f"BACKUP_DEVICE={device}\nBACKUP_KEYFILE={keyfile}\nBACKUP_MOUNT={mount}\n"
+        f"BACKUP_DIR={backups}\n"
         f"DATA_DIR={data}\nAPP_DIR={ROOT}\nSERVICE_USER=nobody\nKEEP_GENERATIONS=10\n"
         f"MIN_INTERVAL_HOURS=6\n"
     )
@@ -126,8 +107,8 @@ def host(tmp_path):
         pass
 
     h = Host()
-    h.tmp, h.data, h.mount, h.device, h.log, h.env, h.config = (
-        tmp_path, data, mount, device, log, env, config,
+    h.tmp, h.data, h.backups, h.log, h.env, h.config = (
+        tmp_path, data, backups, log, env, config,
     )  # fmt: skip
 
     def run(script, *args, extra_env=None, stdin=subprocess.DEVNULL):
@@ -156,17 +137,11 @@ def commands(calls):
 # --- backup.sh ------------------------------------------------------------------------
 
 
-def test_a_backup_unlocks_copies_and_locks_again_in_order(host):
+def test_a_backup_is_made_in_the_backup_folder(host):
     result = host.run("backup.sh")
     assert result.returncode == 0, result.stderr + result.stdout
-    order = [c for c in commands(host.calls()) if c in ("cryptsetup", "mount", "umount")]
-    assert order == ["cryptsetup", "mount", "umount", "cryptsetup"]
-    calls = host.calls()
-    assert any(c.startswith("cryptsetup open --type luks --key-file") for c in calls)
-    assert any("mount -o noexec,nosuid,nodev /dev/mapper/repair-tracker-backup" in c for c in calls)
-    assert any(c.startswith("cryptsetup close repair-tracker-backup") for c in calls)
-    assert backup.list_generations(host.mount) != []
-    assert backup.verify_generation(host.mount, backup.list_generations(host.mount)[-1]) == []
+    assert backup.list_generations(host.backups) != []
+    assert backup.verify_generation(host.backups, backup.list_generations(host.backups)[-1]) == []
     assert host.status()["ok"] is True
 
 
@@ -177,7 +152,7 @@ def test_the_copying_is_done_as_the_app_user_not_as_root(host):
     )
 
 
-def test_the_stick_folder_is_handed_to_the_app_user_before_copying(host):
+def test_the_backup_folder_is_handed_to_the_app_user_before_copying(host):
     host.run("backup.sh")
     calls = host.calls()
     chown = next(i for i, c in enumerate(calls) if c.startswith("chown -R nobody:nobody"))
@@ -185,71 +160,47 @@ def test_the_stick_folder_is_handed_to_the_app_user_before_copying(host):
     assert chown < copy
 
 
-def test_a_missing_stick_is_flagged_and_nothing_is_touched(host):
-    host.device.unlink()
-    result = host.run("backup.sh")
-    assert result.returncode == 1
-    assert "cryptsetup" not in commands(host.calls())
-    status = host.status()
-    assert status["ok"] is False and "stick was not found" in status["message"]
+def test_the_backup_folder_is_not_readable_by_other_users(host):
+    host.run("backup.sh")
+    mode = (host.backups / backup.ROOT_NAME).stat().st_mode & 0o777
+    assert mode == 0o750
 
 
-def test_a_stick_that_will_not_unlock_is_flagged_and_not_mounted(host):
-    result = host.run("backup.sh", extra_env={"FAKE_CRYPTSETUP_FAIL": "1"})
-    assert result.returncode == 1
-    assert "mount" not in commands(host.calls())
-    assert "could not be unlocked" in host.status()["message"]
-    # It never unlocked, so there is nothing to lock again.
-    assert not any(c.startswith("cryptsetup close") for c in host.calls())
-
-
-def test_a_stick_that_will_not_mount_is_locked_again(host):
-    result = host.run("backup.sh", extra_env={"FAKE_MOUNT_FAIL": "1"})
-    assert result.returncode == 1
-    assert "could not be mounted" in host.status()["message"]
-    assert any(c.startswith("cryptsetup close") for c in host.calls())
-    assert "umount" not in commands(host.calls())  # it was never mounted
-
-
-def test_a_failed_backup_still_unmounts_and_locks_and_says_why(host):
+def test_a_failed_backup_says_why(host):
     (host.data / backup.DB_NAME).unlink()
     result = host.run("backup.sh")
     assert result.returncode == 1
-    assert "umount" in commands(host.calls())
-    assert any(c.startswith("cryptsetup close") for c in host.calls())
     assert "database was not found" in host.status()["message"]
 
 
-def test_an_unexpected_crash_is_reported_and_the_stick_is_still_locked(host):
+def test_an_unexpected_crash_is_reported(host):
     host.config.write_text(
         host.config.read_text().replace(f"APP_DIR={ROOT}", "APP_DIR=/nonexistent")
     )
     result = host.run("backup.sh")
     assert result.returncode == 1
     assert "stopped unexpectedly" in result.stdout
-    assert "umount" in commands(host.calls())
-    assert any(c.startswith("cryptsetup close") for c in host.calls())
 
 
 def test_a_second_backup_soon_after_is_skipped_unless_forced(host):
     host.run("backup.sh")
     again = host.run("backup.sh")
     assert again.returncode == 0
-    assert len(backup.list_generations(host.mount)) == 1
+    assert len(backup.list_generations(host.backups)) == 1
     assert "No new backup needed" in host.status()["message"]
     # A backup is named for the second it was made in, so wait for the next second. Without
     # this the test fails now and then, when both runs land in the same second.
     time.sleep(1.1)
     forced = host.run("backup.sh", "--force")
     assert forced.returncode == 0, forced.stderr
-    assert len(backup.list_generations(host.mount)) == 2
+    assert len(backup.list_generations(host.backups)) == 2
 
 
 def test_a_backup_already_running_is_left_alone(host):
     result = host.run("backup.sh", extra_env={"FAKE_FLOCK_BUSY": "1"})
     assert result.returncode == 0
     assert "already running" in result.stdout
-    assert "cryptsetup" not in commands(host.calls())
+    assert not host.backups.exists()
 
 
 # --- restore.sh -----------------------------------------------------------------------
@@ -265,8 +216,7 @@ def backed_up(host):
 def test_listing_shows_the_backups(backed_up):
     result = backed_up.run("restore.sh", "--list")
     assert result.returncode == 0
-    assert result.stdout.strip() == backup.list_generations(backed_up.mount)[0]
-    assert any(c.startswith("cryptsetup close") for c in backed_up.calls())  # locked again
+    assert result.stdout.strip() == backup.list_generations(backed_up.backups)[0]
 
 
 def test_a_trial_restore_goes_to_a_scratch_folder_and_leaves_the_app_running(backed_up):
@@ -298,8 +248,8 @@ def test_a_real_restore_stops_the_app_then_starts_it_again(backed_up):
 
 
 def test_the_app_is_started_again_even_if_the_restore_fails(backed_up):
-    generation = backup.list_generations(backed_up.mount)[0]
-    damaged = backed_up.mount / backup.ROOT_NAME / "generations" / generation / backup.DB_NAME
+    generation = backup.list_generations(backed_up.backups)[0]
+    damaged = backed_up.backups / backup.ROOT_NAME / "generations" / generation / backup.DB_NAME
     damaged.write_bytes(damaged.read_bytes() + b"x")
     before = backup.sha256_file(backed_up.data / backup.DB_NAME)
     result = backed_up.run("restore.sh", "--yes")
@@ -308,11 +258,10 @@ def test_the_app_is_started_again_even_if_the_restore_fails(backed_up):
     assert backup.sha256_file(backed_up.data / backup.DB_NAME) == before  # untouched
     # A damaged backup is caught by the check, before the app is stopped.
     assert not any(c.startswith("systemctl stop") for c in backed_up.calls())
-    assert any(c.startswith("cryptsetup close") for c in backed_up.calls())
 
 
-def test_restore_hands_the_sticks_files_to_the_app_user_before_reading_them(backed_up):
-    # On a rebuilt host the app user may have a different number, so the files on the stick
+def test_restore_hands_the_backup_files_to_the_app_user_before_reading_them(backed_up):
+    # On a rebuilt host the app user may have a different number, so the backup files
     # would otherwise belong to a stranger and be unreadable.
     result = backed_up.run("restore.sh", "--yes", "--data-dir", str(backed_up.tmp / "s3"))
     assert result.returncode == 0, result.stderr
@@ -331,20 +280,19 @@ def test_restore_will_not_go_ahead_without_a_person_to_confirm(backed_up):
     assert not any(c.startswith("systemctl stop") for c in backed_up.calls())
 
 
-def test_restore_from_an_already_mounted_stick(backed_up):
+def test_restore_from_another_folder(backed_up):
     scratch = backed_up.tmp / "scratch2"
     result = backed_up.run(
-        "restore.sh", "--yes", "--source-dir", str(backed_up.mount), "--data-dir", str(scratch)
+        "restore.sh", "--yes", "--source-dir", str(backed_up.backups), "--data-dir", str(scratch)
     )
     assert result.returncode == 0, result.stderr + result.stdout
-    assert "cryptsetup" not in commands(backed_up.calls())
+    assert (scratch / backup.DB_NAME).exists()
 
 
-def test_restore_with_the_stick_missing_says_so(host):
-    host.device.unlink()
+def test_restore_with_no_backups_says_so(host):
     result = host.run("restore.sh", "--yes")
     assert result.returncode == 1
-    assert "stick was not found" in result.stdout
+    assert "No backups were found" in result.stdout
 
 
 def test_restore_rejects_unknown_options(host):
@@ -633,3 +581,15 @@ def test_no_script_contains_a_password_or_key():
     for path in DEPLOY.iterdir():
         text = path.read_text().lower()
         assert "password=" not in text and "passphrase=" not in text, path
+
+
+def test_the_safety_copy_runs_from_the_installed_copy_not_the_download_folder():
+    # The folder the install is started from may be in a home folder that the app's user cannot
+    # enter, which made "python3 -m repair_tracker.backup" fail with "No module named".
+    script = (DEPLOY / "install.sh").read_text()
+    copy = script.index('cp -r "$SRC/repair_tracker"')
+    snapshot = script.index("repair_tracker.backup snapshot")
+    line = script[script.rindex("run runuser", 0, snapshot) : snapshot]
+    assert copy < snapshot
+    assert 'PYTHONPATH="$APP_DIR.new"' in line
+    assert 'PYTHONPATH="$SRC"' not in script

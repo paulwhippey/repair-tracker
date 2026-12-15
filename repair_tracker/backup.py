@@ -1,10 +1,10 @@
-"""Backups to the encrypted USB stick, and restores from it.
+"""Backups to a folder on the local disk, and restores from it.
 
 This runs on its own, as `python3 -m repair_tracker.backup <command>`. It does not start the
-web app and does not run migrations. The shell scripts in deploy/ unlock and mount the stick
+web app and does not run migrations. The shell scripts in deploy/ make the backup folder
 and then call this.
 
-What a backup looks like on the stick, inside a folder called repair-tracker:
+What a backup looks like in the backup folder, inside a folder called repair-tracker:
 
     blobs/photos/<sha256>.jpg      Every photo and PDF, kept once. They never change, because
     blobs/documents/<sha256>.pdf   each is named by the hash of its contents.
@@ -13,7 +13,7 @@ What a backup looks like on the stick, inside a folder called repair-tracker:
         manifest.json                what the backup holds, with checksums
 
 A backup is built in a temporary folder and renamed when it is complete, so a power cut or a
-pulled stick cannot leave something that looks finished but is not.
+failed disk write cannot leave something that looks finished but is not.
 
 The status of the latest backup is written to backup-status.json in the data folder. The web
 app reads it and shows a warning on every page when the last backup failed, or is long overdue.
@@ -181,7 +181,7 @@ def _generations_dir(dest: Path) -> Path:
 
 
 def list_generations(dest: Path) -> list[str]:
-    """Complete backups on the stick, oldest first."""
+    """Complete backups in the backup folder, oldest first."""
     directory = _generations_dir(dest)
     if not directory.is_dir():
         return []
@@ -196,7 +196,7 @@ def _resolve(dest: Path, generation: str) -> str:
     available = list_generations(dest)
     if generation == "latest":
         if not available:
-            raise BackupError("There are no backups on the stick.")
+            raise BackupError("There are no backups in the backup folder.")
         return available[-1]
     if generation not in available:
         listing = ", ".join(available) or "none"
@@ -215,7 +215,7 @@ def _read_manifest(generation_dir: Path) -> dict:
 
 
 def _check_blob_entry(entry) -> tuple[str, str]:
-    """Check one entry from a manifest. The manifest is read from a stick, so it is not trusted."""
+    """Check one entry from a manifest. The manifest is read from disk, so it is not trusted."""
     try:
         folder, name = entry["folder"], entry["name"]
     except (KeyError, TypeError):
@@ -349,7 +349,7 @@ def _run_backup(data_dir, dest, keep, min_interval_hours, force, moment) -> dict
             source = data_dir / "uploads" / folder / filename
             target = root / "blobs" / folder / filename
             sha = _BLOB_NAME.match(filename).group(1)
-            # A copy already on the stick is reused, unless its size is wrong.
+            # A copy already in the backup folder is reused, unless its size is wrong.
             if target.is_file() and target.stat().st_size == source.stat().st_size:
                 blobs.append({"folder": folder, "name": filename, "size": target.stat().st_size})
                 continue
@@ -475,12 +475,12 @@ def main(argv: list[str] | None = None) -> int:
 
     run = commands.add_parser("run", help="make a backup")
     run.add_argument("--data", required=True, help="the app's data folder")
-    run.add_argument("--dest", required=True, help="where the stick is mounted")
+    run.add_argument("--dest", required=True, help="the folder that holds the backups")
     run.add_argument("--keep", type=int, default=10)
     run.add_argument("--min-interval-hours", type=float, default=6)
     run.add_argument("--force", action="store_true", help="back up even if one was made recently")
 
-    listing = commands.add_parser("list", help="list the backups on the stick")
+    listing = commands.add_parser("list", help="list the backups")
     listing.add_argument("--dest", required=True)
 
     check = commands.add_parser("verify", help="check a backup against its checksums")
@@ -489,7 +489,7 @@ def main(argv: list[str] | None = None) -> int:
 
     back = commands.add_parser("restore", help="restore a backup")
     back.add_argument("--data", required=True)
-    back.add_argument("--src", required=True, help="where the stick is mounted")
+    back.add_argument("--src", required=True, help="the folder that holds the backups")
     back.add_argument("--generation", default="latest")
 
     snap = commands.add_parser("snapshot", help="copy the database before an upgrade")

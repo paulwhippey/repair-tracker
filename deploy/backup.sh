@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Back up Repair Tracker to the encrypted USB stick. systemd runs this a few minutes after
+# Back up Repair Tracker to a folder on this host's disk (BACKUP_DIR in backup.conf). systemd runs this a few minutes after
 # every start. To run it by hand: sudo repair-tracker-backup [--force]
 set -euo pipefail
 
@@ -16,19 +16,9 @@ if ! flock -n 9; then
   exit 0
 fi
 
-trap close_stick EXIT
-
+prepare_backup_dir "$BACKUP_DIR"
 rc=0
-open_stick || rc=$?
-if [ "$rc" -ne 0 ]; then
-  stick_problem "$rc"
-fi
-
-install -d -m 0750 "$BACKUP_MOUNT/repair-tracker"
-hand_stick_to_app_user "$BACKUP_MOUNT"
-
-rc=0
-tool run --data "$DATA_DIR" --dest "$BACKUP_MOUNT" \
+tool run --data "$DATA_DIR" --dest "$BACKUP_DIR" \
   --keep "$KEEP_GENERATIONS" --min-interval-hours "$MIN_INTERVAL_HOURS" "$@" || rc=$?
 
 if [ "$rc" -eq 3 ]; then

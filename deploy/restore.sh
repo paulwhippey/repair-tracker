@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Restore Repair Tracker from the encrypted USB stick.
+# Restore Repair Tracker from the backup folder (BACKUP_DIR in backup.conf).
 #
 #   sudo repair-tracker-restore [--generation NAME|latest] [--yes]
 #
 # Options:
 #   --generation NAME   which backup to restore (default: latest). List them with --list.
-#   --list              show the backups on the stick and stop
-#   --source-dir DIR    use a stick that is already unlocked and mounted at DIR
+#   --list              show the backups and stop
+#   --source-dir DIR    use the backups in DIR, such as a copy on another disk
 #   --data-dir DIR      restore into DIR instead of the live data, for a trial run. The app
 #                       is left running.
 #   --yes               do not ask for confirmation
@@ -49,36 +49,25 @@ restart_service() {
 }
 cleanup() {
   restart_service
-  close_stick
 }
 trap cleanup EXIT
 
-if [ -n "$SOURCE_DIR" ]; then
-  STICK="$SOURCE_DIR"
-else
-  rc=0
-  open_stick || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    case "$rc" in
-      10) say "The backup stick was not found. Plug it in and try again." ;;
-      11) say "The backup stick could not be unlocked. Check the key file $BACKUP_KEYFILE." ;;
-      *) say "The backup stick could not be mounted." ;;
-    esac
-    exit 1
-  fi
-  STICK="$BACKUP_MOUNT"
+SOURCE="${SOURCE_DIR:-$BACKUP_DIR}"
+if [ ! -d "$SOURCE/repair-tracker" ]; then
+  say "No backups were found in $SOURCE."
+  exit 1
 fi
-
-# A stick from another host may have files that belong to a different user number.
-hand_stick_to_app_user "$STICK"
-
+# Backups copied from another host may belong to a different user number.
+if ! chown -R "$SERVICE_USER:$SERVICE_USER" "$SOURCE/repair-tracker"; then
+  say "Warning: could not change the owner of the backup files."
+fi
 if [ "$LIST_ONLY" -eq 1 ]; then
-  tool list --dest "$STICK"
+  tool list --dest "$SOURCE"
   exit 0
 fi
 
 say "Checking backup '$GENERATION' before changing anything..."
-tool verify --dest "$STICK" --generation "$GENERATION"
+tool verify --dest "$SOURCE" --generation "$GENERATION"
 
 if [ "$ASSUME_YES" -ne 1 ]; then
   if [ ! -t 0 ]; then
@@ -107,5 +96,5 @@ if [ "$TARGET_DATA" != "$DATA_DIR" ]; then
   chown "$SERVICE_USER:$SERVICE_USER" "$TARGET_DATA"
 fi
 
-tool restore --data "$TARGET_DATA" --src "$STICK" --generation "$GENERATION"
+tool restore --data "$TARGET_DATA" --src "$SOURCE" --generation "$GENERATION"
 say "Restore finished. Sign in and check your items, then run: sudo repair-tracker-backup --force"
