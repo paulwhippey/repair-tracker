@@ -3,19 +3,13 @@ sequenceDiagram
   participant B as backup.sh as root
   participant K as Python backup tool as app user
   participant DB as SQLite database
-  participant U as Encrypted USB stick
+  participant U as Backup folder on local disk
   T->>B: Start 5 minutes after boot, then daily
   B->>B: Take a lock so only one backup runs
-  alt Stick not plugged in
-    B->>K: Record the failure for the warning banner
-  else Stick present
-    B->>U: Unlock with the key file and mount noexec
-    B->>U: Hand the backup folder to the app user
-    B->>K: Run the backup
-    K->>DB: SQLite backup copy, then integrity check
-    K->>U: Copy new photos and PDFs, checking each hash
-    K->>U: Build the backup in a temp folder, then rename it
-    K->>U: Delete backups beyond the newest 10
-    K->>K: Write the status file the app reads
-    B->>U: Unmount and lock again, even after an error
-  end
+  B->>U: Make the backup folder and hand it to the app user
+  B->>K: Run the backup
+  K->>DB: SQLite backup copy, then integrity check
+  K->>U: Copy new photos and PDFs, checking each hash
+  K->>U: Build the backup in a temp folder, then rename it
+  K->>U: Delete backups beyond the newest 10
+  K->>K: Write the status file the app reads

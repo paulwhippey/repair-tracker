@@ -160,7 +160,7 @@ step_packages() {
   # python3-pkg-resources is listed because gunicorn 20.1 imports it, and a bare Python no
   # longer includes it.
   run apt-get install -y python3 python3-flask python3-pil python3-segno gunicorn \
-    python3-pkg-resources cryptsetup util-linux ufw unattended-upgrades
+    python3-pkg-resources util-linux ufw unattended-upgrades
 }
 
 step_user_and_folders() {
@@ -177,16 +177,18 @@ step_user_and_folders() {
 
 step_app() {
   say "== Installing the app"
-  if [ -f "$DATA_DIR/repair_tracker.db" ]; then
-    say "Taking a safety copy of the database before upgrading."
-    run runuser -u "$SERVICE_USER" -- env PYTHONPATH="$SRC" PYTHONDONTWRITEBYTECODE=1 \
-      python3 -m repair_tracker.backup snapshot --data "$DATA_DIR"
-  fi
   run install -d -m 0755 "$PREFIX" "$BIN_DIR" "$APP_DIR.new"
   run cp -r "$SRC/repair_tracker" "$SRC/wsgi.py" "$APP_DIR.new/"
   run find "$APP_DIR.new" -name __pycache__ -prune -exec rm -rf {} +
   run chown -R root:root "$APP_DIR.new"
   run chmod -R go-w,a+rX "$APP_DIR.new"
+  if [ -f "$DATA_DIR/repair_tracker.db" ]; then
+    say "Taking a safety copy of the database before upgrading."
+    # Run from the copy just made, which the app's user can read. The folder the install was
+    # started from may be in someone's home folder, which that user cannot enter.
+    run runuser -u "$SERVICE_USER" -- env PYTHONPATH="$APP_DIR.new" PYTHONDONTWRITEBYTECODE=1 \
+      python3 -m repair_tracker.backup snapshot --data "$DATA_DIR"
+  fi
   if [ -d "$APP_DIR" ]; then
     run mv "$APP_DIR" "$APP_DIR.old"
   fi
@@ -345,7 +347,7 @@ step_summary() {
   say ""
   say "Next:"
   say "  1. Make the first user:        sudo repair-tracker-admin create-user YOURNAME"
-  say "  2. Prepare the backup stick:   see docs/install.md, then: sudo repair-tracker-backup --force"
+  say "  2. Make the first backup:      sudo repair-tracker-backup --force"
   say "  3. Test a restore once:        sudo repair-tracker-restore --data-dir /tmp/restore-test"
   say "  4. Check the app's logs:       journalctl -u repair-tracker -n 50"
 }

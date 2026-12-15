@@ -16,7 +16,7 @@ The design favours clear, readable code over cleverness.
 - **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Items, components and stock history can be downloaded as CSV for a spreadsheet.
 - **Labels and scanning.** QR labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, showing the Item ID or part number in large type. Download the image and print it from the Nelko app. A phone camera reads the QR code and opens the item. Printing straight from the host over Bluetooth is planned. Phase 10 will replace the QR codes with Code 128 barcodes for a USB scanner, because a QR code holding a web address is too big for these labels.
 - **Two user accounts.** Every change records who made it and when.
-- **Encrypted backups.** An automatic backup after each boot to an encrypted USB stick, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.
+- **Backups.** An automatic backup after each boot to a folder on the host's disk, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.
 
 ## How it is built
 
@@ -28,7 +28,7 @@ The design favours clear, readable code over cleverness.
 | Host | Ubuntu 24.04 LTS on an Intel NUC (NUC5i3RYK), run by gunicorn under systemd, from Ubuntu's own packages |
 | HTTPS | Caddy with a local certificate authority, planned for a later phase |
 | Label printing | Nelko P21 over Bluetooth, using a small module based on a community-documented protocol |
-| Backups | LUKS-encrypted ext4 USB stick, last 10 generations kept |
+| Backups | A folder on the host's disk (`/var/backups/repair-tracker`), last 10 generations kept |
 
 Dependencies are kept to a minimum. Ubuntu `apt` packages are used where possible, and anything from PyPI is pinned with hashes. This keeps supply chain risk and maintenance low.
 
@@ -39,7 +39,7 @@ The app is for use on a home network only and is not meant to be exposed to the 
 ## Documentation
 
 - [Scope](docs/scope.md): what is in and out, decisions and success criteria.
-- [Installing on the host](docs/install.md): the installer, the firewall, preparing the backup stick and testing a restore.
+- [Installing on the host](docs/install.md): the installer, the firewall, making the first backup and testing a restore.
 - [Design](docs/design.md): architecture, data model, key flows, security, deployment, backup and the build plan.
 
 ## Roadmap

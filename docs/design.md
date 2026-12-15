@@ -19,7 +19,7 @@ A single Flask application serves HTML pages. There is no separate API and no Ja
 | Files | Folder outside the web root | Photos and PDFs, named by checksum |
 | Web server | Gunicorn behind systemd | Runs the app, restarts on failure |
 | HTTPS proxy | Caddy with a local CA | Phase 2. Terminates TLS |
-| Backup | Shell script and systemd timer | Boot-time encrypted backup |
+| Backup | Shell script and systemd timer | Boot-time backup to a local folder |
 | Labels | `segno` for the QR code and Pillow for the drawing | Makes the label images. Both are on Ubuntu 24.04 as `python3-segno` and `python3-pil`. `segno` has no dependencies of its own |
 | Printer link | Small Python module over Bluetooth Classic (RFCOMM channel 1) | Sends the label to the Nelko P21 from the host |
 
@@ -125,8 +125,8 @@ The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM
 | Supply chain | Few dependencies, apt packages where available, hash-pinned PyPI packages, no npm, manual updates |
 | Unpatched system | `unattended-upgrades` for Ubuntu security fixes |
 | Bluetooth printer | The P21 pairs without a PIN, so only a person in physical range could connect to it. The host's Bluetooth is not left discoverable, and the app only sends label print commands |
-| Ransomware or disk failure | Offline encrypted backups with generations, checksums, a stick that is mounted only while a backup runs, second stick rotated, a restore that checks everything first and a way to test it without touching live data |
-| A tampered backup stick | Restore verifies every checksum, and treats the manifest as untrusted input |
+| Ransomware or disk failure | Backups with generations and checksums, a restore that checks everything first and a way to test it without touching live data. They sit on the same disk by default, so they do not survive a failed or encrypted disk unless copied elsewhere (changed from an offline encrypted USB stick) |
+| A tampered backup folder | Restore verifies every checksum, and treats the manifest as untrusted input |
 
 Residual risk: someone with root access to the host can read everything while it is running. The offline backups are the protection for that case.
 
@@ -150,17 +150,17 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 ![Backup flow](images/backup-sequence.png)
 
 - A systemd timer runs the backup 5 minutes after every start (`OnBootSec`) and then daily while the host stays on (`OnUnitActiveSec`). A monotonic timer is used because a calendar timer with `Persistent=true` would also fire at boot after a missed run and could make two backups close together. A backup made less than 6 hours ago is skipped, so rebooting several times does not use up the history.
-- The work is split so that as much as possible is tested Python. `deploy/backup.sh` and `deploy/restore.sh` run as root and only unlock the stick (`cryptsetup open` with a key file), mount it `noexec,nosuid,nodev`, and unmount and lock it again from a shell `trap`, so it is locked even after an error. Everything that touches data is `repair_tracker/backup.py`.
+- The work is split so that as much as possible is tested Python. `deploy/backup.sh` and `deploy/restore.sh` run as root and only make the backup folder (`/var/backups/repair-tracker`, mode 0750, owned by the app's user) and stop and start the app for a restore. Everything that touches data is `repair_tracker/backup.py`.
 - The copying runs as the app's own user, not as root. A root process that opened the SQLite database could leave root-owned `-wal` and `-shm` files in the data folder, which would stop the app opening its own database. The stick's backup folder is handed to the app user before each run and each restore, because on a rebuilt host the app user may have a different number and could not otherwise read the files.
 - The database is copied with SQLite's backup function, which is safe while the app is running, then switched out of WAL mode so the copy is a single file, and checked with `PRAGMA integrity_check`.
-- On the stick, photos and PDFs are stored once under `blobs/`, named by their hash, and are copied only if missing or the wrong size. Each backup is a folder under `generations/` holding the database copy and a `manifest.json` listing every file with its checksum. The newest 10 are kept.
-- A backup is built in a temporary folder and renamed into place when complete, so a pulled stick leaves nothing that looks finished. Leftover temporary folders more than a day old are cleared.
+- In the backup folder, photos and PDFs are stored once under `blobs/`, named by their hash, and are copied only if missing or the wrong size. Each backup is a folder under `generations/` holding the database copy and a `manifest.json` listing every file with its checksum. The newest 10 are kept.
+- A backup is built in a temporary folder and renamed into place when complete, so a power cut leaves nothing that looks finished. Leftover temporary folders more than a day old are cleared.
 - A damaged live file (one whose contents do not match its name) is skipped and reported, and the rest of the backup still happens.
 - `repair_tracker/backup.py` writes `backup-status.json` in the data folder after every run, and the app reads it. A failed backup, a backup that skipped something, or no success for 30 days shows a warning at the top of every page. The installer writes a "no backup yet" status, so a missing backup is never silent. The exit code 3 means "stopped on a problem it understands and has reported", so the shell can tell it from a crash.
 - A restore checks the whole backup, every file against its checksum and the database against `quick_check`, before touching anything. The manifest comes from a stick, so every file name in it is checked against the allowed folders, file types and hash format, so it cannot name a path outside them. The database it replaces is moved aside to `before-restore-...`, never deleted. After a restore the app shows a warning until a new backup is made.
 - `restore.sh` stops the app first and starts it again afterwards, even if the restore fails. It will not run without a person to confirm or `--yes`. `--data-dir` restores into a scratch folder without touching the running app, which is how to test a restore.
-- A recovery passphrase for the stick is kept away from the host, and a second stick is kept unplugged and swapped monthly. That is the protection against anything that damages the host or whatever is plugged into it.
-- Photos and documents are never deleted from the stick by pruning, since later backups may still use them.
+- The backup folder is on the host's own disk, so it does not protect against that disk failing or being encrypted, or against the host being lost. Copying the folder elsewhere now and then is the protection. `BACKUP_DIR` can point at another mounted disk.
+- Photos and documents are never deleted from the backups by pruning, since later backups may still use them.
 
 ## 8. Testing
 
@@ -223,9 +223,8 @@ The rules live in the modules without `views` in their name. This keeps them tes
 | Ubuntu version | Confirmed as 24.04.5 LTS with Python 3.12.3, the same as the CI runner. Check apt package versions against this release |
 | 14 mm label height | A QR code this small needs a short address and a good print. Superseded: phase 10 replaces the QR code with a barcode |
 | iPhone trust for a local CA | Needs an extra step to turn on full trust. Less important once phones are dropped, but any browser on the home network needs to trust the certificate |
-| USB stick failure | A single stick can fail. Use the second stick and test restores |
-| Stick passphrase | Decide where the recovery passphrase is stored. Without it, and without the key file, the backups cannot be read |
-| Scripts not run on real hardware | `install.sh`, the units and the LUKS steps have been tested only with fake commands. Run the dry run first, follow `install.md`, and test a restore |
+| Backups on the same disk | A failed disk loses the data and the backups together. Copy the backup folder elsewhere now and then, and test restores |
+| Scripts not run on real hardware | `install.sh`, the units have been tested only with fake commands. Run the dry run first, follow `install.md`, and test a restore |
 | Plain HTTP | Until phase 9 the sign-in travels unencrypted across the home network |
 | Unofficial printer protocol | It was reverse engineered and may break if Nelko changes the firmware. Image download stays as the fallback |
 | Single Bluetooth connection | The printer accepts one link at a time. If the phone's Nelko app is connected, the host cannot print |
