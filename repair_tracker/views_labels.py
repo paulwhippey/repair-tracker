@@ -1,16 +1,11 @@
-"""Label images, and the web address a scanned QR code opens."""
-
-import re
+"""Label images, and the /go/ address that opens the item or component for a code."""
 
 from flask import Blueprint, Response, abort, current_app, redirect, request, url_for
 
-from . import auth, items, labels, stock
+from . import auth, items, labels, search, stock
 from .db import get_db
 
 bp = Blueprint("labels", __name__)
-
-_CODE = re.compile(r"^([RC])-(\d{1,9})$", re.IGNORECASE)
-_ITEM_REF = re.compile(r"^\d{12}$")
 
 
 @bp.before_request
@@ -18,21 +13,11 @@ def _require_login():
     return auth.require_login()
 
 
-def base_url() -> str:
-    """The address phones use to reach the app, which goes into every QR code.
-
-    It is the BASE_URL setting if there is one. Otherwise it is whatever address the browser is
-    using now, which is wrong if the app is reached through an SSH tunnel as localhost.
-    """
-    return current_app.config["LABEL_BASE_URL"] or request.host_url.rstrip("/")
-
-
 def panel(kind: str, record_id: int, code: str) -> dict:
     """What an item or component page needs to show its label."""
-    url = f"{base_url()}/go/{code}"
     error = None
     try:
-        labels.module_size(url, current_app.config["LABEL_HEIGHT_DOTS"])
+        labels.module_dots(code, current_app.config["LABEL_LENGTH_DOTS"])
     except labels.LabelError as problem:
         error = str(problem)
     endpoint, argument = (
@@ -40,24 +25,18 @@ def panel(kind: str, record_id: int, code: str) -> dict:
         if kind == "item"
         else ("labels.component_label", "component_id")
     )
-    return {"url": url, "error": error, "png": url_for(endpoint, **{argument: record_id})}
+    return {"code": code, "error": error, "png": url_for(endpoint, **{argument: record_id})}
 
 
 @bp.route("/go/<code>")
 def go(code: str):
-    """Where a scanned QR code lands: the item or component it stands for."""
-    db = get_db()
-    match = _CODE.match(code)
-    if match:
-        number = int(match.group(2))
-        if match.group(1).upper() == "R" and items.get_item(db, number):
-            return redirect(url_for("items.show_item", item_id=number))
-        if match.group(1).upper() == "C" and stock.get_component(db, number):
-            return redirect(url_for("stock.show_component", component_id=number))
-    elif _ITEM_REF.match(code):
-        row = db.execute("SELECT id FROM items WHERE item_ref = ?", (code,)).fetchone()
-        if row:
-            return redirect(url_for("items.show_item", item_id=row["id"]))
+    """Open the item or component for a code such as R-0042, C-0107 or a 12 digit Item ID."""
+    found = search.find_by_code(get_db(), code)
+    if isinstance(found, tuple):
+        kind, record_id = found
+        if kind == "item":
+            return redirect(url_for("items.show_item", item_id=record_id))
+        return redirect(url_for("stock.show_component", component_id=record_id))
     abort(404)
 
 
@@ -88,9 +67,8 @@ def item_label(item_id: int):
     if item is None:
         abort(404)
     rotate = _rotation()
-    code = items.item_code(item_id)
     try:
-        image = labels.item_label(f"{base_url()}/go/{code}", item, code, rotate=rotate, **_size())
+        image = labels.item_label(item, rotate=rotate, **_size())
     except labels.LabelError as problem:
         abort(400, str(problem))
     suffix = f"-{rotate}" if rotate else ""
@@ -105,9 +83,7 @@ def component_label(component_id: int):
     rotate = _rotation()
     code = stock.component_code(component_id)
     try:
-        image = labels.component_label(
-            f"{base_url()}/go/{code}", component, code, rotate=rotate, **_size()
-        )
+        image = labels.component_label(component, code, rotate=rotate, **_size())
     except labels.LabelError as problem:
         abort(400, str(problem))
     suffix = f"-{rotate}" if rotate else ""

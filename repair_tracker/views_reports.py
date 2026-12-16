@@ -1,4 +1,4 @@
-"""The Reports page, which is the home page, and its CSV downloads."""
+"""The Reports page and its CSV downloads."""
 
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -29,7 +29,7 @@ def _year() -> int:
         abort(400)
 
 
-@bp.route("/")
+@bp.route("/reports")
 def index():
     db = get_db()
     year = _year()

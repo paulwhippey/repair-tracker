@@ -135,3 +135,5 @@ tfoot th { border-top: 2px solid #999; }
 .chart .bar-out, .chart .bar-loss { fill: #8a1c1c; }
 .chart .bar-bought, .chart .bar-acquired { fill: #2b5d9b; }
 .chart .bar-used, .chart .bar-sold { fill: #c9801c; }
+
+.required { font-weight: 400; font-size: 0.85em; color: #555; }

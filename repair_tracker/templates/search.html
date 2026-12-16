@@ -10,7 +10,9 @@
 </form>
 <p><small>Searches Item IDs, makes, models, serial numbers, faults, seal details, repair logs, part numbers, descriptions, locations and document titles and tags. Words can be part of a word, so 2026 finds 202612010001.</small></p>
 
-{% if results is none %}
+{% if unknown_code %}
+<p class="flash error" role="alert">No item or component has the code <strong>{{ q }}</strong>. Check the label, or search for a word instead.</p>
+{% elif results is none %}
 <p>Type something to search for.</p>
 {% elif results.match is none %}
 <p>Use letters or numbers to search.</p>

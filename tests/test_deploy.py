@@ -316,8 +316,6 @@ def planned(result):
 
 FULL = [
     "--yes",
-    "--base-url",
-    "http://nuc.local:8080",
     "--lan",
     "192.168.1.0/24",
     "--ssh-from",
@@ -330,7 +328,7 @@ def test_a_dry_run_lists_the_whole_install_and_changes_nothing(host):
     assert result.returncode == 0, result.stderr + result.stdout
     steps = planned(result)
     joined = "\n".join(steps)
-    assert "apt-get install -y python3 python3-flask python3-pil python3-segno gunicorn" in joined
+    assert "apt-get install -y python3 python3-flask python3-pil gunicorn" in joined
     assert "python3-pkg-resources" in joined  # gunicorn 20.1 needs it
     assert "useradd --system --user-group --no-create-home" in joined
     assert "write /etc/repair-tracker/repair-tracker.env (mode 0640)" in joined
@@ -472,9 +470,7 @@ def test_without_a_terminal_and_without_yes_nothing_risky_happens(host):
         ["--port", "80"],
         ["--port", "abc"],
         ["--port", "70000"],
-        ["--base-url", "nuc.local"],
-        ["--base-url", "http://nuc.local/path"],
-        ["--base-url", "http://nuc local"],
+        ["--base-url", "http://nuc.local:8080"],  # removed, so it is refused
         ["--frobnicate"],
     ],
 )
@@ -490,9 +486,10 @@ def test_help_describes_the_options(host):
     assert "--dry-run" in result.stdout and "--ssh-from" in result.stdout
 
 
-def test_a_default_base_url_is_used_and_said_so_when_none_is_given(host):
+def test_the_install_no_longer_asks_for_a_base_url(host):
     result = install(host, "--yes")
-    assert "No --base-url given" in result.stdout
+    assert "base-url" not in result.stdout
+    assert "BASE_URL" not in (DEPLOY / "install.sh").read_text()
 
 
 # --- the systemd files and the examples ----------------------------------------------
@@ -546,7 +543,6 @@ def test_every_setting_the_service_uses_is_in_the_example_file():
     for name in (
         "REPAIR_TRACKER_INSTANCE",
         "REPAIR_TRACKER_BIND",
-        "REPAIR_TRACKER_BASE_URL",
         "REPAIR_TRACKER_HTTPS",
     ):
         assert f"\n{name}=" in "\n" + example, name

@@ -1,6 +1,6 @@
 flowchart LR
   subgraph Home["Home network"]
-    P["Phones and laptop"]
+    P["iMac and laptop"]
   end
   subgraph Host["Ubuntu 24.04 host"]
     FW["ufw firewall<br/>SSH from one address<br/>app port from the LAN"]
@@ -9,14 +9,15 @@ flowchart LR
     end
     D[("/var/lib/repair-tracker<br/>database, photos, PDFs, status file")]
     T["backup timer"]
-    B["backup.sh as root<br/>make the backup folder"]
+    B["backup.sh as root<br/>makes the backup folder"]
     K["backup tool as repairtracker"]
+    U["/var/backups/repair-tracker<br/>backups on the local disk"]
   end
-  U["/var/backups/repair-tracker<br/>backups on the local disk"]
   P --> FW --> G
   G --> D
   T --> B --> K
-  K -->|"read"| D
-  B -->|"make folder"| U
-  K -->|"write backups"| U
+  K -->|"reads"| D
+  B -->|"makes folder"| U
+  K -->|"writes backups"| U
   K -.->|"status file"| D
+  G -.->|"reads status file, shows a warning"| D

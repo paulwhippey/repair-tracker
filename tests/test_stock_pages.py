@@ -56,7 +56,11 @@ def test_component_form_errors_keep_what_was_typed(signed_in):
 
 def test_duplicate_part_number_shows_an_error(signed_in):
     add_component(signed_in, part_number="2N3904")
-    response = post(signed_in, "/stock/new", {"part_number": "2n3904"})
+    response = post(
+        signed_in,
+        "/stock/new",
+        {"part_number": "2n3904", "description": "x", "package": "TO-92", "location": "A1"},
+    )
     assert response.status_code == 400
     assert "already exists" in response.get_data(as_text=True)
 
@@ -71,7 +75,7 @@ def test_edit_component_details_but_not_the_quantity(signed_in):
         f"/stock/{cid}/edit",
         {
             "part_number": "100nF X7R",
-            "description": "",
+            "description": "Ceramic capacitor",
             "package": "0805",
             "location": "Drawer C1",
             "min_quantity": "8",
@@ -140,7 +144,7 @@ def test_low_stock_list_and_highlight(signed_in):
     low = page(signed_in, "/stock?low=1")
     assert "plenty" in everything and "running-out" in everything
     assert "running-out" in low and "plenty" not in low
-    assert "1 part low" in page(signed_in, "/")
+    assert "1 part low" in page(signed_in, "/reports")
 
 
 def test_markup_in_component_fields_is_shown_as_text(signed_in):
@@ -246,7 +250,7 @@ def test_profit_shows_once_sold_and_parts_are_locked(signed_in):
 def test_dashboard_totals(signed_in):
     item = add_item(signed_in, purchase="20")
     sell_through_pages(signed_in, item, price="50")
-    html = page(signed_in, "/")
+    html = page(signed_in, "/reports")
     assert "Items sold" in html
     assert "£50.00" in html  # money in
     assert "£30.00" in html  # profit
@@ -278,4 +282,58 @@ def test_check_stock_command_reports_a_mismatch(app, signed_in, db):
     result = app.test_cli_runner().invoke(args=["check-stock"])
     assert result.exit_code != 0
     assert "quantity is 99 but its movements add up to 10" in result.output
-    assert get_csrf_token(signed_in, "/")  # the app itself still runs
+    assert get_csrf_token(signed_in, "/items")  # the app itself still runs
+
+
+@pytest.mark.parametrize("field", ["part_number", "description", "package", "location"])
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_component_needs_a_part_number_description_package_and_location(signed_in, field, blank):
+    data = {
+        "part_number": "2N3904",
+        "description": "NPN transistor",
+        "package": "TO-92",
+        "location": "A1",
+        field: blank,
+    }
+    response = post(signed_in, "/stock/new", data)
+    assert response.status_code == 400
+    assert "Enter " in response.get_data(as_text=True)
+    assert "2N3904" not in page(signed_in, "/stock") or field == "part_number"
+
+
+def test_an_empty_stock_form_is_refused_with_a_message_for_each_missing_detail(signed_in):
+    response = post(signed_in, "/stock/new", {})
+    assert response.status_code == 400
+    html = response.get_data(as_text=True)
+    for message in (
+        "Enter a part number.",
+        "Enter a description.",
+        "Enter a package.",
+        "Enter a location.",
+    ):
+        assert message in html
+
+
+def test_a_component_cannot_be_saved_with_those_details_removed(signed_in):
+    cid = add_component(signed_in)
+    data = {"part_number": "100nF", "description": "", "package": "0805", "location": "A1"}
+    assert post(signed_in, f"/stock/{cid}/edit", data).status_code == 400
+    assert "Ceramic capacitor" in page(signed_in, f"/stock/{cid}")
+
+
+def test_the_stock_form_marks_the_required_fields_for_the_browser_too(signed_in):
+    html = page(signed_in, "/stock/new")
+    for name in ("part_number", "description", "package", "location"):
+        assert " required" in re.search(rf'<input name="{name}"[^>]*>', html).group(0), name
+    assert " required" not in re.search(r'<input name="quantity"[^>]*>', html).group(0)
+
+
+def test_enter_in_a_field_does_not_save_the_stock_form(signed_in):
+    cid = add_component(signed_in)
+    for url in ("/stock/new", f"/stock/{cid}/edit"):
+        html = page(signed_in, url)
+        form = html.split('<form method="post">')[1].split("</form>")[0]
+        buttons = re.findall(r'<button[^>]*type="submit"[^>]*>[^<]*</button>', form)
+        assert len(buttons) == 2, url
+        assert " disabled" in buttons[0] and "hidden" in buttons[0], url
+        assert " disabled" not in buttons[1] and "Save" in buttons[1], url

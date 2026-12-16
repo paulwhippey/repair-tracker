@@ -2,19 +2,20 @@
 
 A small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.
 
-> **Status: early development.** Phases 1 to 7, 11 and 12 are done: login, items, the repair log, photos, the status flow, component stock, parts used, profit, the PDF library, search, CSV export, QR labels, sortable lists, a stage bar on each item, and the install, backup and restore scripts for an Ubuntu host. Those scripts have not yet been run on real hardware. See [Roadmap](#roadmap).
+> **Status: early development, in daily use on a home network.** Everything described below is built and tested. The newest changes (barcode labels, the reports page, backups to the local disk) still need a real label printed and scanned, and need installing on the host. See [What is next](#what-is-next).
 
 The design favours clear, readable code over cleverness.
 
-## What it will do
+## What it does
 
-- **Repair tracking.** Each item moves through: acquired, diagnosing, waiting for parts, repaired, listed, sold or scrapped.
-- **Profit tracking.** Purchase price, parts cost (taken from stock used), fees and sale price give the profit per item and in total.
+- **Repair tracking.** Each item moves through: acquired, diagnosing, waiting for parts, repaired, listed, sold or scrapped. A stage bar across the top of the item page shows where it is and when each stage began.
+- **Profit tracking.** Purchase price, parts cost (taken from stock used), fees and sale price give the profit per item and in total. A scrapped item counts as a loss.
+- **Reports.** Money in and out, profit, parts bought and used, and repairs per month for a chosen year, with charts and CSV downloads.
 - **Repair log.** Notes and photos for each repair, searchable by make, model, fault or component, so a past fix is easy to find.
-- **Stock control.** Components with part number, package, location, quantity and minimum level. Using a part on a repair deducts it from stock. A low-stock list shows what to reorder.
+- **Stock control.** Components with part number, description, package, location, quantity and reorder level. Using a part on a repair deducts it from stock. A low-stock list shows what to reorder.
 - **PDF library.** Schematics and datasheets are uploaded once, tagged and viewed in the browser. Repairs and components link to a document, with an optional page number.
-- **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Items, components and stock history can be downloaded as CSV for a spreadsheet.
-- **Labels and scanning.** QR labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, showing the Item ID or part number in large type. Download the image and print it from the Nelko app. A phone camera reads the QR code and opens the item. Printing straight from the host over Bluetooth is planned. Phase 10 will replace the QR codes with Code 128 barcodes for a USB scanner, because a QR code holding a web address is too big for these labels.
+- **Labels and scanning.** Labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, with the Item ID or part number in large type and a Code 128 barcode beneath. Download the image and print it from the Nelko app. A USB barcode scanner types the code into the search box, which opens the item or part.
+- **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Lists sort by clicking a column heading. Items, components and stock history can be downloaded as CSV.
 - **Two user accounts.** Every change records who made it and when.
 - **Backups.** An automatic backup after each boot to a folder on the host's disk, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.
 
@@ -24,43 +25,31 @@ The design favours clear, readable code over cleverness.
 |---|---|
 | Language and framework | Python and Flask |
 | Database | SQLite |
-| Front end | Server-rendered HTML. No npm and no JavaScript build step |
+| Front end | Server-rendered HTML. No JavaScript and no npm. Charts are SVG drawn by the server |
 | Host | Ubuntu 24.04 LTS on an Intel NUC (NUC5i3RYK), run by gunicorn under systemd, from Ubuntu's own packages |
-| HTTPS | Caddy with a local certificate authority, planned for a later phase |
-| Label printing | Nelko P21 over Bluetooth, using a small module based on a community-documented protocol |
+| Labels | Pillow and a small Code 128 encoder in the project |
 | Backups | A folder on the host's disk (`/var/backups/repair-tracker`), last 10 generations kept |
 
-Dependencies are kept to a minimum. Ubuntu `apt` packages are used where possible, and anything from PyPI is pinned with hashes. This keeps supply chain risk and maintenance low.
+Dependencies are kept to a minimum. Ubuntu `apt` packages are used where possible, and anything from PyPI is pinned. This keeps supply chain risk and maintenance low.
 
 ## Security approach
 
-The app is for use on a home network only and is not meant to be exposed to the internet. Controls include hashed passwords, login rate limiting, CSRF protection, restricted uploads, a host firewall, key-only SSH, a sandboxed service account and automatic Ubuntu security updates. Backups are kept offline except while they run, so ransomware on the network cannot reach them. The full threat table is in the [design](docs/design.md#5-security-design).
+The app is for use on a home network only and is not meant to be exposed to the internet. Controls include hashed passwords, login rate limiting, CSRF protection, restricted uploads, a host firewall, key-only SSH, a sandboxed service account and automatic Ubuntu security updates. Backups are on the same disk as the data, so they should be copied elsewhere now and then. The full threat table is in the [design](docs/design.md#5-security-design).
 
 ## Documentation
 
-- [Scope](docs/scope.md): what is in and out, decisions and success criteria.
+- [Scope](docs/scope.md): what it does, what is next, what is out, decisions and success criteria.
 - [Installing on the host](docs/install.md): the installer, the firewall, making the first backup and testing a restore.
-- [Design](docs/design.md): architecture, data model, key flows, security, deployment, backup and the build plan.
+- [Design](docs/design.md): architecture, data model, key flows, security, deployment, backup and testing.
 
-## Roadmap
+## What is next
 
-| Phase | Content |
-|---|---|
-| 1 | Project skeleton, database, users and login |
-| 2 | Items, notes, photos and status flow |
-| 3 | Components, stock movements, parts used and profit |
-| 4 | PDF library and links |
-| 5 | Search and CSV export |
-| 6 | QR label images |
-| 7 | Install script, systemd, firewall, backup and restore |
-| 8 | Direct label printing over Bluetooth (optional) |
-| 9 | HTTPS with Caddy |
-| 10 | Code 128 barcode labels and a USB scanner (planned) |
-| 11 | Sortable lists (done) |
-| 12 | Stage bar and status history (done) |
-| 13 | Reports page (done) |
+1. Print one item label and one part label on the P21 and scan them with the real scanner.
+2. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk.
+3. HTTPS with Caddy and a local certificate authority.
+4. Print straight from the host to the P21 over Bluetooth (optional).
 
-Phases 1 to 7 give a working first version over plain HTTP on the home network. Phase 8 adds direct label printing and phase 9 adds HTTPS. Phases 11, 12 and 13 are done. Phase 10 is agreed but not started. It is described in `docs/design.md`, section 11, and `docs/scope.md`, "Planned changes".
+Smaller ideas that are not agreed yet, such as filters on the Items list and a list of every status change, are in [scope.md](docs/scope.md#what-is-next).
 
 ## Running it locally for development
 
@@ -76,9 +65,16 @@ flask --app repair_tracker check-history                # check each item's stat
 flask --app repair_tracker reindex-search               # rebuild the search tables if they ever seem wrong
 ```
 
-Set `REPAIR_TRACKER_BASE_URL` to the address your phones use to reach the app, such as `http://nuc.local:5000`, so the QR codes on labels point at the right place. If it is not set, the address your browser is using is put in the codes.
 
 The database and a generated session secret are kept in the `instance/` folder, which is not committed. Accounts are made from the command line, since there is no sign-up page.
+
+### Made-up data for trying it out
+```
+. .venv/bin/activate
+python3 scripts/load_test_data.py --reset                 # 36 items, 15 parts, 4 documents, 18 months of history
+REPAIR_TRACKER_INSTANCE=instance-demo flask --app repair_tracker run
+```
+This goes into `instance-demo/`, not `instance/`, so it never mixes with real data. Sign in as `alice` or `bob` with the password `test-password-123`. The dates are spread over the last 18 months, so the Reports page has something to show, some parts are below their minimum, and items sit at every status. The same `--seed` gives the same data. It will not add to a database that already has items, and refuses folders under `/var`, `/opt` or `/etc`. It is a development helper and is not installed on the host.
 
 To install it on the Ubuntu host as a service, with a firewall and backups, see [docs/install.md](docs/install.md).
 

@@ -4,9 +4,13 @@
 <h1>{{ 'Edit ' ~ item_code(item['id']) if item else 'Add an item' }}</h1>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  {% macro field(name, label, type='text', hint='') %}
-  <label>{{ label }}
-    <input name="{{ name }}" type="{{ type }}" value="{{ form.get(name, '') }}"
+  {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
+     first submit button. This one is disabled, so Enter does nothing and the form is only
+     saved by the Save button at the bottom. #}
+  <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
+  {% macro field(name, label, type='text', hint='', required=False) %}
+  <label>{{ label }}{% if required %} <span class="required">(required)</span>{% endif %}
+    <input name="{{ name }}" type="{{ type }}" value="{{ form.get(name, '') }}"{% if required %} required{% endif %}
            {% if type == 'text' and name in ('purchase', 'fees', 'sale') %}inputmode="decimal"{% endif %}>
     {% if hint %}<small>{{ hint }}</small>{% endif %}
     {% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}
@@ -17,9 +21,9 @@
   {% else %}
   {{ field('item_ref', 'Item ID', hint='Leave blank to use the next free number for the date acquired. Today it would be ' ~ suggestion ~ '.') }}
   {% endif %}
-  {{ field('make', 'Make') }}
-  {{ field('model', 'Model') }}
-  {{ field('serial_number', 'Serial number') }}
+  {{ field('make', 'Make', required=True) }}
+  {{ field('model', 'Model', required=True) }}
+  {{ field('serial_number', 'Serial number', required=True) }}
   <label>Fault
     <textarea name="fault" rows="4">{{ form.get('fault', '') }}</textarea>
     {% if errors.get('fault') %}<span class="error">{{ errors['fault'] }}</span>{% endif %}

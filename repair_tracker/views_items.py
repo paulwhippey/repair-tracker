@@ -70,6 +70,12 @@ def _form_from_item(item) -> dict:
     return form
 
 
+@bp.route("/")
+def home():
+    """The site's address opens the Items list."""
+    return redirect(url_for("items.list_items"))
+
+
 @bp.route("/items")
 def list_items():
     status_filter = request.args.get("status") or None
@@ -147,7 +153,7 @@ def show_item(item_id: int):
         money=profit.summary(db, item),
         parts_editable=item["status"] in stock.PARTS_EDITABLE,
         available=[c for c in stock.list_components(db) if c["quantity"] > 0],
-        label=views_labels.panel("item", item_id, items.item_code(item_id)),
+        label=views_labels.panel("item", item_id, item["item_ref"]),
     )
 
 

@@ -1,13 +1,21 @@
 sequenceDiagram
-  participant U as User
+  participant U as User or scanner
   participant A as Flask app
-  participant S as FTS5 search tables
   participant DB as Real tables
+  participant S as FTS5 search tables
   Note over DB,S: Triggers copy every change into the search tables
-  U->>A: Type marantz dry joint in the search box
-  A->>A: Cut into letters and digits, quote each word, match word starts
-  A->>S: Search items, components and documents
-  S-->>A: Matching rows, best first, with highlighted snippets
-  A->>DB: Load the item, component and document rows
-  A->>A: Escape each snippet and add only the mark tags
-  A-->>U: Results grouped as items, components and documents
+  U->>A: Type or scan text in the search box, then Enter
+  A->>A: Is it a 12 digit Item ID, an R- code or a C- code
+  alt A code that exists
+    A->>DB: Look the code up
+    A-->>U: Redirect to the item or component
+  else A code that matches nothing
+    A-->>U: Search page saying no item or component has that code
+  else Anything else
+    A->>A: Cut into letters and digits, quote each word, match word starts
+    A->>S: Search items, components and documents
+    S-->>A: Matching rows, best first, with highlighted snippets
+    A->>DB: Load the item, component and document rows
+    A->>A: Escape each snippet and add only the mark tags
+    A-->>U: Results grouped as items, components and documents
+  end

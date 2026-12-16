@@ -21,10 +21,15 @@ def post(client, url, data=None, page="/items/new", **kwargs):
     return client.post(url, data=data, **kwargs)
 
 
+# The details the form insists on.
+FILLED = {"make": "Sony", "model": "X", "serial_number": "SN-1"}
+
+
 def add_item(client, **overrides):
     data = {
         "make": "Marantz",
         "model": "2270",
+        "serial_number": "SN-1234",
         "fault": "No sound",
         "purchase": "50",
         "fees": "0",
@@ -117,6 +122,7 @@ def test_edit_an_item(signed_in):
             "item_ref": "202612010001",
             "make": "Marantz",
             "model": "2270",
+            "serial_number": "SN-1234",
             "fault": "Fixed",
             "purchase": "55.50",
             "fees": "1",
@@ -321,6 +327,9 @@ def test_seal_details_can_be_edited_on_a_sold_item(signed_in):
         f"/items/{item_id}/edit",
         {
             "item_ref": "202612010001",
+            "make": "Marantz",
+            "model": "2270",
+            "serial_number": "SN-1234",
             "purchase": "50",
             "fees": "0",
             "acquired_on": "2026-12-01",
@@ -335,7 +344,7 @@ def test_seal_details_can_be_edited_on_a_sold_item(signed_in):
 @pytest.mark.parametrize(
     ("field", "text", "message"),
     [
-        ("serial_number", "x" * 81, "Serial number must be 80 characters or fewer."),
+        ("serial_number", "x" * 81, "The serial number must be 80 characters or fewer."),
         ("seal_details", "x" * 2001, "Seal details must be 2000 characters or fewer."),
     ],
 )
@@ -343,7 +352,7 @@ def test_too_long_serial_or_seal_is_refused(signed_in, field, text, message):
     response = post(
         signed_in,
         "/items/new",
-        {"purchase": "1", "fees": "0", "acquired_on": "2026-12-01", field: text},
+        {**FILLED, "purchase": "1", "fees": "0", "acquired_on": "2026-12-01", field: text},
     )
     assert response.status_code == 400
     assert message in response.get_data(as_text=True)
@@ -594,7 +603,13 @@ def test_duplicate_item_id_shows_an_error(signed_in):
     response = post(
         signed_in,
         "/items/new",
-        {"item_ref": "202612010005", "purchase": "1", "fees": "0", "acquired_on": "2026-12-01"},
+        {
+            **FILLED,
+            "item_ref": "202612010005",
+            "purchase": "1",
+            "fees": "0",
+            "acquired_on": "2026-12-01",
+        },
     )
     assert response.status_code == 400
     assert "already used by R-0001" in response.get_data(as_text=True)
@@ -611,10 +626,65 @@ def test_list_shows_item_id_and_code(signed_in):
 def test_editing_the_item_id_needs_a_value_and_checks_for_clashes(signed_in):
     add_item(signed_in)
     second = add_item(signed_in)
-    base = {"purchase": "1", "fees": "0", "acquired_on": "2026-12-01"}
+    base = {**FILLED, "purchase": "1", "fees": "0", "acquired_on": "2026-12-01"}
     blank = post(signed_in, f"/items/{second}/edit", {**base, "item_ref": ""})
     assert blank.status_code == 400
     assert "Enter the Item ID." in blank.get_data(as_text=True)
     clash = post(signed_in, f"/items/{second}/edit", {**base, "item_ref": "202612010001"})
     assert clash.status_code == 400
     assert "already used by R-0001" in clash.get_data(as_text=True)
+
+
+def test_enter_in_a_field_does_not_save_the_item_form(client, user):
+    # Pressing Enter presses the form's first submit button. A barcode scanner sends Enter
+    # after each scan, so that button must be disabled, and the real Save button must come
+    # after it.
+    log_in(client)
+    first_id = add_item(client)
+    for url in ("/items/new", f"/items/{first_id}/edit"):
+        html = client.get(url).get_data(as_text=True)
+        form = html.split('<form method="post">')[1].split("</form>")[0]
+        buttons = re.findall(r"<button[^>]*type=\"submit\"[^>]*>[^<]*</button>", form)
+        assert len(buttons) == 2, url
+        assert " disabled" in buttons[0] and "hidden" in buttons[0], url
+        assert " disabled" not in buttons[1] and "Save" in buttons[1], url
+
+
+@pytest.mark.parametrize("field", ["make", "model", "serial_number"])
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_an_item_cannot_be_added_without_make_model_and_serial_number(signed_in, field, blank):
+    data = {**FILLED, "purchase": "1", "fees": "0", "acquired_on": "2026-12-01", field: blank}
+    response = post(signed_in, "/items/new", data)
+    assert response.status_code == 400
+    assert "Enter the " in response.get_data(as_text=True)
+    assert signed_in.get("/items").get_data(as_text=True).count("/items/1") == 0  # nothing saved
+
+
+def test_an_empty_item_form_is_refused_with_a_message_for_each_missing_detail(signed_in):
+    response = post(signed_in, "/items/new", {})
+    assert response.status_code == 400
+    html = response.get_data(as_text=True)
+    for message in ("Enter the make.", "Enter the model.", "Enter the serial number."):
+        assert message in html
+
+
+def test_an_item_cannot_be_saved_with_those_details_removed(signed_in):
+    item_id = add_item(signed_in)
+    data = {
+        **FILLED,
+        "item_ref": "202612010001",
+        "purchase": "1",
+        "fees": "0",
+        "acquired_on": "2026-12-01",
+        "serial_number": "",
+    }
+    assert post(signed_in, f"/items/{item_id}/edit", data).status_code == 400
+    assert "SN-1234" in page_text(signed_in, f"/items/{item_id}")  # unchanged
+
+
+def test_the_item_form_marks_the_required_fields_for_the_browser_too(signed_in):
+    html = signed_in.get("/items/new").get_data(as_text=True)
+    for name in ("make", "model", "serial_number"):
+        tag = re.search(rf'<input name="{name}"[^>]*>', html).group(0)
+        assert " required" in tag, name
+    assert " required" not in re.search(r'<input name="purchase"[^>]*>', html).group(0)

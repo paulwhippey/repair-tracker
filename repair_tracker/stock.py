@@ -70,9 +70,9 @@ def validate_component_form(form, creating: bool) -> tuple[dict, dict]:
     errors: dict[str, str] = {}
     values: dict = {
         "part_number": _text(form, "part_number", "a part number", 60, errors, required=True),
-        "description": _text(form, "description", "description", 200, errors),
-        "package": _text(form, "package", "package", 40, errors),
-        "location": _text(form, "location", "location", 60, errors),
+        "description": _text(form, "description", "a description", 200, errors, required=True),
+        "package": _text(form, "package", "a package", 40, errors, required=True),
+        "location": _text(form, "location", "a location", 60, errors, required=True),
     }
     try:
         values["min_quantity"] = parse_quantity(

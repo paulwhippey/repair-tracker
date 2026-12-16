@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant U as Person
+  participant A as Flask app
+  participant P as Nelko app and P21 printer
+  participant S as USB scanner
+  U->>A: Open the item or component page
+  A->>A: Draw the label: large text and a Code 128 barcode, 320 x 96 dots
+  A-->>U: Label image, flat or turned a quarter turn
+  U->>P: Download the image and print it on a 14 x 40 mm label
+  U->>S: Scan the label on the item or bin
+  S->>A: Types the code into the search box and presses Enter
+  A->>A: Item ID, R- code or C- code
+  A-->>U: Opens that item or component

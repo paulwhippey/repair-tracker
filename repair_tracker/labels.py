@@ -1,45 +1,47 @@
-"""Label images for the Nelko P21 printer: a QR code and a few lines of text.
+"""Label images for the Nelko P21 printer: large text and a Code 128 barcode beneath it.
 
 The P21 prints at 203 dots per inch with a print head 96 dots (12 mm) wide, and a 14 x 40 mm
 label is 320 dots long. A label is drawn the way it reads on the item, 320 wide and 96 high,
 as pure black and white, because the printer has no grey. It can also be turned on its side,
 96 wide and 320 high, which is the shape the printer is sent.
 
-The QR code holds a short web address that opens the item or component, so the phone's normal
-camera can read it. The Item ID and the code are also printed in words, because they are what
-a person checks by eye.
+An item's label has its 12 digit Item ID in large type and as the barcode. A component's has
+the part number in large type and its C- code as the barcode. The USB scanner types what it
+reads into the search box, and the search box opens the matching record (see search.py).
 """
 
 import io
 
-import segno
 from PIL import Image, ImageDraw, ImageFont
 
+from . import barcode
+
 DPI = 203
-QUIET_MODULES = 2  # blank squares around the code. The standard says 4, but 2 reads fine
-MIN_MODULE_DOTS = 3  # a QR square smaller than this prints too fine to scan reliably
+QUIET_MODULES = 10  # the blank space scanners need on each side of a Code 128 barcode
+MIN_MODULE_DOTS = 2  # a bar one dot wide is too fine to print and scan reliably
+MAX_MODULE_DOTS = 3
+BAR_HEIGHT = 44  # about 5.4 mm
 PAD = 3
+GAP = 4  # between the text and the barcode
 
 
 class LabelError(ValueError):
-    """The label cannot be made, for example because the web address is too long."""
+    """The label cannot be made, for example because the code is too long to fit."""
 
 
-def qr_matrix(url: str):
-    # error="l" is the lowest error correction, which gives the smallest code. boost_error is
-    # off because segno would otherwise spend spare room on more correction and grow the code.
-    return segno.make(url, error="l", boost_error=False, micro=False).matrix
+def module_dots(code: str, length: int) -> int:
+    """How many dots each barcode module gets on a label this long. Raises LabelError.
 
-
-def module_size(url: str, height: int) -> int:
-    """How many dots each QR square gets on a label of this height. Raises LabelError."""
-    count = len(qr_matrix(url)) + 2 * QUIET_MODULES
-    size = (height - 2 * PAD) // count
+    It is the largest size that fits with the quiet zones, up to 3. A 12 digit code is 101
+    modules, so with 20 for the quiet zones it gets 2 dots (242 of the 320).
+    """
+    try:
+        wide = barcode.width_in_modules(code) + 2 * QUIET_MODULES
+    except barcode.BarcodeError as problem:
+        raise LabelError(str(problem)) from None
+    size = min(MAX_MODULE_DOTS, (length - 2 * PAD) // wide)
     if size < MIN_MODULE_DOTS:
-        raise LabelError(
-            f"The web address {url} is too long to make a QR code that can be scanned on a "
-            f"label this size. Use a shorter address in the base URL setting."
-        )
+        raise LabelError(f"The code {code} is too long to make a barcode that scans on this label.")
     return size
 
 
@@ -48,14 +50,20 @@ def _font(size: int):
     return ImageFont.load_default(size=size)
 
 
-def _fit(draw, text: str, max_width: int, start_size: int, min_size: int):
-    """The largest font that fits the text in the width, or the text cut short if none does."""
+def _fit(draw, text: str, max_width: int, max_height: int, start_size: int, min_size: int):
+    """The largest font that fits the text in the box, or the text cut short if none does."""
+
+    def size_of(value, font):
+        left, top, right, bottom = draw.textbbox((0, 0), value, font=font)
+        return right - left, bottom - top
+
     for size in range(start_size, min_size - 1, -1):
         font = _font(size)
-        if draw.textlength(text, font=font) <= max_width:
+        width, height = size_of(text, font)
+        if width <= max_width and height <= max_height:
             return text, font
     font = _font(min_size)
-    while text and draw.textlength(text + "...", font=font) > max_width:
+    while text and size_of(text + "...", font)[0] > max_width:
         text = text[:-1]
     return text + "...", font
 
@@ -70,51 +78,49 @@ def to_black_and_white(image: Image.Image) -> Image.Image:
 
 
 def render(
-    url: str,
-    lines: list[tuple[str, int]],
+    code: str,
+    text: str,
     length: int = 320,
     height: int = 96,
     rotate: str | None = None,
 ) -> Image.Image:
-    """Draw a label. lines is a list of (text, biggest font size), top to bottom.
+    """Draw a label: text in large type, with the barcode of code beneath it.
 
     rotate is None for the label as it reads, or "cw" or "ccw" to turn it a quarter turn
     into the shape the printer is sent.
     """
     if not (64 <= height <= 400 and 128 <= length <= 1200):
         raise LabelError("The label size is outside what the printer can print.")
-    matrix = qr_matrix(url)
-    module = module_size(url, height)
-    count = len(matrix) + 2 * QUIET_MODULES
-
+    module = module_dots(code, length)
+    modules = barcode.encode(code)
     image = Image.new("L", (length, height), 255)
     draw = ImageDraw.Draw(image)
 
-    # The QR code, on the left, centred top to bottom.
-    code_size = count * module
-    left = PAD
-    top = (height - code_size) // 2
-    for row, cells in enumerate(matrix):
-        for column, cell in enumerate(cells):
-            if cell:
-                x = left + (column + QUIET_MODULES) * module
-                y = top + (row + QUIET_MODULES) * module
-                draw.rectangle([x, y, x + module - 1, y + module - 1], fill=0)
+    # The barcode, centred, along the bottom.
+    wide = (len(modules) + 2 * QUIET_MODULES) * module
+    left = (length - wide) // 2 + QUIET_MODULES * module
+    bottom = height - PAD
+    top = bottom - BAR_HEIGHT
+    index = 0
+    while index < len(modules):
+        if modules[index] == "1":
+            end = index
+            while end < len(modules) and modules[end] == "1":
+                end += 1
+            draw.rectangle(
+                [left + index * module, top, left + end * module - 1, bottom - 1], fill=0
+            )
+            index = end
+        else:
+            index += 1
 
-    # The text, to its right.
-    text_left = left + code_size + 4
-    max_width = length - text_left - PAD
-    fitted = []
-    for text, size in lines:
-        if text:
-            fitted.append(_fit(draw, text, max_width, size, 14))
-    heights = [font.getbbox("Hg")[3] - font.getbbox("Hg")[1] for _, font in fitted]
-    gap = max(2, (height - 2 * PAD - sum(heights)) // (len(fitted) + 1)) if fitted else 0
-    y = PAD + gap
-    for (text, font), line_height in zip(fitted, heights, strict=True):
-        top_offset = font.getbbox("Hg")[1]
-        draw.text((text_left, y - top_offset), text, font=font, fill=0)
-        y += line_height + gap
+    # The text, centred above it, as large as the room allows.
+    room = top - GAP - PAD
+    shown, font = _fit(draw, text, length - 2 * PAD, room, start_size=80, min_size=14)
+    left_edge, t, right_edge, b = draw.textbbox((0, 0), shown, font=font)
+    x = (length - (right_edge - left_edge)) // 2 - left_edge
+    y = PAD + (room - (b - t)) // 2 - t
+    draw.text((x, y), shown, font=font, fill=0)
 
     image = to_black_and_white(image)
     if rotate == "cw":
@@ -131,11 +137,9 @@ def to_png(image: Image.Image) -> bytes:
     return out.getvalue()
 
 
-def item_label(url: str, item, code: str, **size) -> Image.Image:
-    make_model = " ".join(part for part in (item["make"], item["model"]) if part)
-    return render(url, [(item["item_ref"], 34), (code, 24), (make_model, 22)], **size)
+def item_label(item, **size) -> Image.Image:
+    return render(item["item_ref"], item["item_ref"], **size)
 
 
-def component_label(url: str, component, code: str, **size) -> Image.Image:
-    detail = component["location"] or component["description"]
-    return render(url, [(component["part_number"], 34), (code, 24), (detail, 22)], **size)
+def component_label(component, code: str, **size) -> Image.Image:
+    return render(code, component["part_number"], **size)

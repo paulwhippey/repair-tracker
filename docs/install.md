@@ -5,9 +5,11 @@ app so that it starts at boot, locks it in a small sandbox, sets up a firewall, 
 to a folder on the host's own disk.
 
 **Status.** The Python parts (backup, restore, the app) and the scripts' logic are covered by
-automated tests. The scripts have not yet been run on a real host or real
-systemd, because those cannot be tested from a development machine. Do the dry run first, and
-read the checks at the end of each part.
+automated tests that use fake `systemctl`, `runuser` and similar commands, because real systemd
+and root cannot be tested from a development machine. An earlier version has been installed on
+the NUC. The newest changes (backups to the local disk, and the installer no longer taking
+`--base-url`) have not been confirmed on the host. Do the dry run first, and read the checks at
+the end of each part.
 
 ## 1. Before you start
 
@@ -21,7 +23,6 @@ read the checks at the end of each part.
 ```
 cd repair-tracker
 sudo ./deploy/install.sh --dry-run --yes \
-  --base-url http://nuc.local:8080 \
   --lan 192.168.1.0/24 \
   --ssh-from 192.168.1.10
 ```
@@ -30,7 +31,6 @@ Use your own values:
 
 | Option | Meaning |
 |---|---|
-| `--base-url` | The address your phones will use. It goes into the QR codes on labels. |
 | `--lan` | The home network, which is allowed to reach the app. Check it with `ip route`. |
 | `--ssh-from` | The one address (or small network) allowed to SSH in. |
 
@@ -40,12 +40,12 @@ A dry run prints every command with a `+` in front and changes nothing. Read it 
 
 ```
 sudo ./deploy/install.sh \
-  --base-url http://nuc.local:8080 --lan 192.168.1.0/24 --ssh-from 192.168.1.10
+  --lan 192.168.1.0/24 --ssh-from 192.168.1.10
 ```
 
 It asks before the larger steps. In order, it:
 
-1. Installs Python, Flask, Pillow, segno, gunicorn, ufw and unattended-upgrades (and the small helper gunicorn needs) from
+1. Installs Python, Flask, Pillow, gunicorn, ufw and unattended-upgrades (and the small helper gunicorn needs) from
    Ubuntu's own packages. These get security fixes through the normal updates, so there is nothing
    from PyPI or npm to watch.
 2. Creates a system user, `repairtracker`, with no password, no shell and no home folder.
@@ -74,7 +74,7 @@ sudo ufw status verbose                  # only SSH and the app port, from your 
 curl -I http://127.0.0.1:8080/login      # 200 OK
 ```
 
-Then make your first user, and open the address on your Mac or phone:
+Then make your first user, and open the address on your Mac:
 
 ```
 sudo repair-tracker-admin create-user yourname
@@ -89,7 +89,7 @@ sudo repair-tracker-admin create-user yourname
 |---|---|
 | `/opt/repair-tracker/app` | The app's code. Owned by root, read-only to the app. |
 | `/var/lib/repair-tracker` | The database, photos, documents and session secret. The only place the app can write. |
-| `/etc/repair-tracker/repair-tracker.env` | Settings: the address the app listens on, and the base URL for QR codes. |
+| `/etc/repair-tracker/repair-tracker.env` | Settings: the address the app listens on, and whether HTTPS is on. |
 | `/etc/repair-tracker/backup.conf` | Backup settings: the folder the backups go in, and how many to keep. |
 | `repair-tracker.service` | The web app, run by gunicorn as `repairtracker`, restarted if it fails. |
 | `repair-tracker-backup.timer` | Runs a backup 5 minutes after every start, and daily if the host stays on. |
@@ -100,7 +100,7 @@ sockets. It can write only to its own data folder.
 
 The app listens on plain HTTP. Anyone on the allowed network can read the traffic, including the
 sign-in. That is acceptable on a home network behind a firewall and a separate guest network, and
-HTTPS comes in a later phase.
+HTTPS is planned.
 
 ## 5. Make the first backup
 Backups go to `/var/backups/repair-tracker` on the host's own disk. There is nothing to prepare.
@@ -177,11 +177,12 @@ sudo apt update && sudo apt upgrade       # Ubuntu security updates also happen 
 To upgrade the app: update the project folder on the host (`git pull`), then run
 `sudo ./deploy/install.sh --yes` again. The installer copies the database first, and database changes run when the app starts.
 
-The upgrade that added the status history behind the stage bar (migration 0008) rebuilds each item's status history from the activity log. Afterwards run `sudo repair-tracker-admin check-history`. It should say the histories are consistent. If it names an item, open that item and compare the repair log with the bar. It means the log was missing a line, and the item's history was made to end in the right place.
+When upgrading a host that was installed before the status history existed (migration 0008), the upgrade rebuilds each item's history from the activity log. Afterwards run `sudo repair-tracker-admin check-history`. It should say the histories are consistent. If it names an item, open that item and compare the repair log with the stage bar. It means the log was missing a line, and the item's history was made to end in the right place.
+An old `REPAIR_TRACKER_BASE_URL` line in `/etc/repair-tracker/repair-tracker.env` is no longer used, and can be deleted. Labels no longer hold a web address.
 
 ## 10. Known limits
 
-- Not tested on real hardware yet. Report anything that behaves differently from this guide.
+- The newest version is not confirmed on the host yet. Report anything that behaves differently from this guide.
 - No HTTPS yet. The sign-in and everything else travel unencrypted across the home network.
 - Photos and documents cannot be deleted, so backups only ever add to the shared file store.
 - There is no uninstall script. To remove it: stop and disable the service and timer, delete the

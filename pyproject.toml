@@ -12,4 +12,6 @@ testpaths = ["tests"]
 pythonpath = ["."]
 
 [tool.bandit]
-exclude_dirs = ["tests", ".venv", "docs", ".git"]
+# scripts/ holds development helpers that are never installed on the host (the installer copies
+# only repair_tracker/), such as the one that loads made-up test data.
+exclude_dirs = ["tests", "scripts", ".venv", "docs", ".git"]

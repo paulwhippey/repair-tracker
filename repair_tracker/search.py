@@ -12,6 +12,11 @@ import sqlite3
 
 from markupsafe import Markup, escape
 
+from . import items, stock
+
+_CODE = re.compile(r"^([RC])-(\d{1,9})$", re.IGNORECASE)
+_ITEM_REF = re.compile(r"^\d{12}$")
+UNKNOWN_CODE = "unknown"
 MAX_QUERY_LENGTH = 100
 MAX_TERMS = 8
 LIMIT = 50
@@ -24,6 +29,27 @@ _START, _END = "\x02", "\x03"
 # In the queries below, bm25() ranks the best matches first. Its numbers say how much a match
 # in each column counts for, in the order the columns were created. A match in the Item ID or
 # serial number counts for more than one in the notes.
+
+
+def find_by_code(db: sqlite3.Connection, text: str):
+    """What a typed or scanned code stands for.
+
+    Returns ("item", id) or ("component", id) for a code that exists, UNKNOWN_CODE for something
+    that is shaped like a code but matches nothing, and None for anything else, which is a
+    normal search. The codes are a 12 digit Item ID, R- and digits, and C- and digits. The USB
+    scanner types a code and presses Enter, so this is what runs when a label is scanned.
+    """
+    text = text.strip()
+    match = _CODE.match(text)
+    if match:
+        number = int(match.group(2))
+        if match.group(1).upper() == "R":
+            return ("item", number) if items.get_item(db, number) else UNKNOWN_CODE
+        return ("component", number) if stock.get_component(db, number) else UNKNOWN_CODE
+    if _ITEM_REF.match(text):
+        row = db.execute("SELECT id FROM items WHERE item_ref = ?", (text,)).fetchone()
+        return ("item", row["id"]) if row else UNKNOWN_CODE
+    return None
 
 
 def build_match(text: str) -> str | None:
