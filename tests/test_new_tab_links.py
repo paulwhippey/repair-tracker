@@ -131,7 +131,7 @@ def test_navigation_and_other_links_stay_in_the_same_tab(signed_in):
         f"/stock/{comp}",
         "/documents",
         f"/documents/{doc}",
-        "/",
+        "/reports",
     ):
         for href, attrs, _ in anchors(page(signed_in, url)):
             if not opens_a_file(href):
@@ -163,7 +163,7 @@ def test_every_new_tab_link_on_every_page_is_safe_and_is_a_link_to_a_file(signed
         f"/stock/{comp}",
         "/documents",
         f"/documents/{doc}",
-        "/",
+        "/reports",
         "/search?q=marantz",
     ):
         for href, attrs, inside in anchors(page(signed_in, url)):

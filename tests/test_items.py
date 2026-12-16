@@ -148,6 +148,7 @@ def form(**overrides):
     data = {
         "make": "Roberts",
         "model": "R200",
+        "serial_number": "SN-9",
         "fault": "Dead",
         "purchase": "10.00",
         "fees": "0",

@@ -1,7 +1,6 @@
 """Repair Tracker: track repairs, a repair log and component stock."""
 
 import os
-import re
 import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -53,6 +52,10 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     # On the host, REPAIR_TRACKER_INSTANCE points at /var/lib/repair-tracker, so that the web
     # server and the command line tools both find the data without being told.
     instance_path = instance_path or os.environ.get("REPAIR_TRACKER_INSTANCE") or None
+    if instance_path:
+        # Flask insists on an absolute path, so a relative one such as instance-demo, typed
+        # when trying the app out on a Mac, is taken from the folder the command was run in.
+        instance_path = os.path.abspath(instance_path)
     app = Flask(__name__, instance_path=instance_path, instance_relative_config=True)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 
@@ -66,9 +69,6 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         UPLOAD_DIR=os.path.join(app.instance_path, "uploads"),
         MAX_CONTENT_LENGTH=60 * 1024 * 1024,  # a 50 MB PDF or five 10 MB photos, plus the form
         TIMEZONE="Europe/London",
-        # The address phones use to reach the app, put into every QR code. Leave it unset to use
-        # whatever address the browser is using.
-        LABEL_BASE_URL=os.environ.get("REPAIR_TRACKER_BASE_URL", "").rstrip("/"),
         # The P21 prints 203 dots to the inch: 320 dots is 40 mm and 96 dots is 12 mm.
         LABEL_LENGTH_DOTS=320,
         LABEL_HEIGHT_DOTS=96,
@@ -83,12 +83,6 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     if not app.config.get("SECRET_KEY"):
         app.config["SECRET_KEY"] = _load_secret_key(app.instance_path)
 
-    base = app.config["LABEL_BASE_URL"]
-    if base and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", base):
-        raise RuntimeError(
-            "REPAIR_TRACKER_BASE_URL must look like http://nuc.local:5000, "
-            "with no path and no spaces."
-        )
     db.migrate(app.config["DATABASE"])
     app.teardown_appcontext(db.close_db)
     csrf.init_app(app)

@@ -1,24 +1,21 @@
 flowchart LR
   subgraph Home["Home network"]
-    P["Phones<br/>iPhone and Android"]
-    L["Laptop"]
+    P["Workshop iMac<br/>browser and USB barcode scanner"]
+    L["Laptop<br/>browser"]
     subgraph Host["Ubuntu host - powered on as needed"]
-      C["Caddy<br/>HTTPS reverse proxy<br/>later phase"]
-      A["Repair Tracker<br/>Flask app"]
+      A["Repair Tracker<br/>Flask app under gunicorn"]
       D[("SQLite database")]
       F["Uploads<br/>photos and PDFs"]
       T["Backup timer<br/>runs after boot"]
+      B["Backup folder<br/>/var/backups/repair-tracker"]
     end
-    U["Backup folder<br/>local disk"]
   end
   N["Nelko P21<br/>label printer"]
-  P -->|"HTTPS"| C
-  L -->|"HTTPS"| C
-  C --> A
+  P -->|"HTTP"| A
+  L -->|"HTTP"| A
   A --> D
   A --> F
   T -->|"copies"| D
   T -->|"copies"| F
-  T -->|"copy"| U
-  A -.->|"Bluetooth RFCOMM, optional"| N
-  P -.->|"label image via Nelko app, fallback"| N
+  T -->|"writes"| B
+  P -.->|"label image through the Nelko app"| N

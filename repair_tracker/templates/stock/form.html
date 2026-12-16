@@ -4,18 +4,22 @@
 <h1>{{ 'Edit ' ~ component_code(component['id']) if component else 'Add a component' }}</h1>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  {% macro field(name, label, hint='') %}
-  <label>{{ label }}
-    <input name="{{ name }}" value="{{ form.get(name, '') }}"
+  {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
+     first submit button. This one is disabled, so Enter does nothing and the form is only
+     saved by the Save button at the bottom. #}
+  <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
+  {% macro field(name, label, hint='', required=False) %}
+  <label>{{ label }}{% if required %} <span class="required">(required)</span>{% endif %}
+    <input name="{{ name }}" value="{{ form.get(name, '') }}"{% if required %} required{% endif %}
            {% if name in ('quantity', 'min_quantity') %}inputmode="numeric"{% elif name == 'unit_cost' %}inputmode="decimal"{% endif %}>
     {% if hint %}<small>{{ hint }}</small>{% endif %}
     {% if errors.get(name) %}<span class="error">{{ errors[name] }}</span>{% endif %}
   </label>
   {% endmacro %}
-  {{ field('part_number', 'Part number', 'For example: 2N3904 or 100nF X7R') }}
-  {{ field('description', 'Description') }}
-  {{ field('package', 'Package', 'For example: TO-92 or 0805') }}
-  {{ field('location', 'Location', 'For example: Drawer B3') }}
+  {{ field('part_number', 'Part number', 'For example: 2N3904 or 100nF X7R', required=True) }}
+  {{ field('description', 'Description', required=True) }}
+  {{ field('package', 'Package', 'For example: TO-92 or 0805', required=True) }}
+  {{ field('location', 'Location', 'For example: Drawer B3', required=True) }}
   {{ field('min_quantity', 'Reorder level', 'Warn when stock falls to this number. Leave at 0 for no warning.') }}
   {% if not component %}
   {{ field('quantity', 'Quantity in stock now') }}

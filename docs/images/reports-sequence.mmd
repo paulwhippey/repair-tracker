@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant U as User
+  participant V as Reports page
+  participant R as reports.py
+  participant DB as SQLite
+  participant C as charts.py
+  U->>V: Open Reports, optionally with a year
+  V->>V: Check the year, 400 if it is not a real one
+  V->>R: Build the year, with the UK time zone
+  R->>DB: Items, parts used, stock movements and status history
+  R->>R: Put each figure in its month, in UK time
+  R-->>V: Twelve months, totals and the parts ranking
+  V->>C: Draw four charts from the monthly figures
+  C-->>V: SVG, using CSS classes only
+  V-->>U: Page with charts, tables and CSV links
+  U->>V: Download a report as CSV
+  V->>R: Build the same year
+  V-->>U: CSV with totals and spreadsheet-safe text

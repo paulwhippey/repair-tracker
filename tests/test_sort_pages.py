@@ -38,6 +38,17 @@ def heading(html, label):
     return None
 
 
+def set_blank(client, table, column, marker):
+    """Make a field empty directly in the database, as it is on records made before it was
+    required, which the forms can no longer make."""
+    from repair_tracker.db import connect
+
+    conn = connect(client.application.config["DATABASE"])
+    conn.execute(f"UPDATE {table} SET {column} = '' WHERE {column} = ?", (marker,))  # noqa: S608
+    conn.commit()
+    conn.close()
+
+
 # items columns, by position: code, item id, make, model, serial, status, acquired, sold,
 # price, profit
 CODE, ITEM_ID, MAKE, MODEL, SERIAL, STATUS, ACQUIRED, SOLD, PRICE, PROFIT = range(10)
@@ -64,10 +75,12 @@ def three_items(client):
         client,
         make="roberts",
         model="R200",
-        serial_number="",
+        serial_number="TEMP",
         purchase="20",
         acquired_on="2026-12-01",
     )
+    # The form insists on a serial number, but older items can have none.
+    set_blank(client, "items", "serial_number", "TEMP")
 
 
 # --- items ----------------------------------------------------------------------------
@@ -286,11 +299,12 @@ def three_parts(client):
     add_component(
         client,
         part_number="Capacitor",
-        location="",
+        location="TEMP",
         quantity="3",
         unit_cost="0.30",
         min_quantity="5",
     )
+    set_blank(client, "components", "location", "TEMP")
     add_component(
         client,
         part_number="diode",

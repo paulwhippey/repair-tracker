@@ -16,12 +16,12 @@ def test_login_page_loads(client):
     assert client.get("/login").status_code == 200
 
 
-def test_successful_login_shows_the_home_page(client, user):
+def test_successful_login_shows_the_items_list(client, user):
     response = log_in(client)
     assert response.status_code == 302
-    page = client.get("/")
+    page = client.get("/", follow_redirects=True)
     assert page.status_code == 200
-    assert "<h1>Reports</h1>" in page.get_data(as_text=True)
+    assert "<h1>Items</h1>" in page.get_data(as_text=True)
 
 
 def test_wrong_password_is_refused(client, user):
@@ -85,7 +85,7 @@ def test_successful_login_clears_earlier_failures(client, user, db):
 
 def test_logout_ends_the_session(client, user):
     log_in(client)
-    token = get_csrf_token(client, "/")
+    token = get_csrf_token(client, "/items")
     assert client.post("/logout", data={"csrf_token": token}).status_code == 302
     assert client.get("/").status_code == 302
 
@@ -98,12 +98,12 @@ def test_logout_needs_post(client, user):
 def test_logout_without_csrf_token_is_rejected(client, user):
     log_in(client)
     assert client.post("/logout").status_code == 400
-    assert client.get("/").status_code == 200
+    assert client.get("/items").status_code == 200
 
 
 def test_login_and_logout_are_logged(client, user, db):
     log_in(client)
-    token = get_csrf_token(client, "/")
+    token = get_csrf_token(client, "/items")
     client.post("/logout", data={"csrf_token": token})
     actions = [r[0] for r in db.execute("SELECT action FROM activity ORDER BY id")]
     assert actions == ["user_created", "login", "logout"]
@@ -207,11 +207,12 @@ def test_a_particular_page_on_this_site_is_still_where_you_go_after_signing_in(c
     assert response.headers["Location"] == nxt
 
 
-def test_the_home_page_is_still_there_for_a_signed_in_user(client, user):
+def test_the_home_address_opens_the_items_list_for_a_signed_in_user(client, user):
     log_in(client)
     response = client.get("/")
-    assert response.status_code == 200
-    assert "<h1>Reports</h1>" in response.get_data(as_text=True)
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/items"
+    assert "<h1>Reports</h1>" in client.get("/reports").get_data(as_text=True)
 
 
 def test_there_is_no_brand_link_in_the_header(client, user):

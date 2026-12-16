@@ -100,9 +100,11 @@ def validate_item_form(form, is_sold: bool = False, creating: bool = True) -> tu
     errors: dict[str, str] = {}
     values: dict = {
         "item_ref": None,
-        "make": _text(form, "make", "make", 80, errors),
-        "model": _text(form, "model", "model", 80, errors),
-        "serial_number": _text(form, "serial_number", "serial number", 80, errors),
+        "make": _text(form, "make", "the make", 80, errors, required=True),
+        "model": _text(form, "model", "the model", 80, errors, required=True),
+        "serial_number": _text(
+            form, "serial_number", "the serial number", 80, errors, required=True
+        ),
         "fault": _text(form, "fault", "fault", 2000, errors),
         "seal_details": _text(form, "seal_details", "seal details", 2000, errors),
     }

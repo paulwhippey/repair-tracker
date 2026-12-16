@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from flask import Blueprint, Response, render_template, request
+from flask import Blueprint, Response, redirect, render_template, request, url_for
 
 from . import auth, export, search
 from .db import get_db
@@ -18,9 +18,18 @@ def _require_login():
 @bp.route("/search")
 def search_page():
     text = request.args.get("q", "").strip()
-    results = search.search_all(get_db(), text) if text else None
+    db = get_db()
+    # A scanned label arrives here as its code. Open the record, and say so if there is none.
+    found = search.find_by_code(db, text) if text else None
+    if isinstance(found, tuple):
+        kind, record_id = found
+        if kind == "item":
+            return redirect(url_for("items.show_item", item_id=record_id))
+        return redirect(url_for("stock.show_component", component_id=record_id))
+    results = None if found == search.UNKNOWN_CODE or not text else search.search_all(db, text)
     return render_template(
         "search.html",
+        unknown_code=found == search.UNKNOWN_CODE,
         q=text[: search.MAX_QUERY_LENGTH],
         results=results,
         highlight=search.highlight,

@@ -76,25 +76,30 @@ def test_labels_are_only_for_signed_in_users(app, signed_in):
     assert not response.mimetype.startswith("image")
 
 
-def test_the_label_changes_when_the_item_does(signed_in):
+def edit(client, item, **changes):
+    form = {
+        "item_ref": "202612010001",
+        "make": "Marantz",
+        "model": "2270",
+        "serial_number": "SN-1234",
+        "purchase": "0",
+        "fees": "0",
+        "acquired_on": "2026-12-01",
+        **changes,
+    }
+    return post(client, f"/items/{item}/edit", form)
+
+
+def test_the_label_follows_the_item_id_and_not_the_make(signed_in):
     item = add_item(signed_in, make="Marantz")
     before = signed_in.get(f"/labels/item/{item}.png").data
-    post(
-        signed_in,
-        f"/items/{item}/edit",
-        {
-            "item_ref": "202612010001",
-            "make": "Sony",
-            "model": "X",
-            "purchase": "0",
-            "fees": "0",
-            "acquired_on": "2026-12-01",
-        },
-    )
+    edit(signed_in, item, make="Sony", model="X")
+    assert signed_in.get(f"/labels/item/{item}.png").data == before  # not on the label
+    edit(signed_in, item, item_ref="202612010002")
     assert signed_in.get(f"/labels/item/{item}.png").data != before
 
 
-# --- what the QR code opens ------------------------------------------------------------
+# --- what a code opens ------------------------------------------------------------
 
 
 def test_scanning_an_item_code_opens_the_item(signed_in):
@@ -169,108 +174,34 @@ def test_scanning_when_signed_out_goes_to_the_sign_in_page_then_on_to_the_item(
 # --- the panel on the pages -----------------------------------------------------------
 
 
-def test_item_page_shows_the_label_and_where_the_qr_code_goes(signed_in):
+def test_item_page_shows_the_label_and_what_the_barcode_holds(signed_in):
     item = add_item(signed_in)
     html = signed_in.get(f"/items/{item}").get_data(as_text=True)
     assert f'src="/labels/item/{item}.png"' in html
     assert f'href="/labels/item/{item}.png?download=1"' in html
     assert "rotate=cw&amp;download=1" in html or "rotate=cw&download=1" in html
-    assert "http://localhost/go/R-0001" in html  # the address the test browser used
+    assert "The barcode holds 202612010001" in html
 
 
 def test_component_page_shows_its_label(signed_in):
     comp = add_component(signed_in)
     html = signed_in.get(f"/stock/{comp}").get_data(as_text=True)
     assert f'src="/labels/component/{comp}.png"' in html
-    assert "http://localhost/go/C-0001" in html
+    assert "The barcode holds C-0001" in html
 
 
-def test_a_configured_base_url_goes_into_the_code(tmp_path, user):
-    app = create_app(
-        {
-            "TESTING": True,
-            "SECRET_KEY": "k",
-            "DATABASE": str(tmp_path / "x.db"),
-            "UPLOAD_DIR": str(tmp_path / "up"),
-            "LABEL_BASE_URL": "https://repairs.home",
-        },
-        instance_path=str(tmp_path / "instance"),
-    )
-    from repair_tracker import users
-    from repair_tracker.db import connect
-
-    conn = connect(app.config["DATABASE"])
-    users.create_user(conn, "alice", "correct horse battery")
-    conn.close()
-    client = app.test_client()
-    log_in(client)
-    item = add_item(client)
-    html = client.get(f"/items/{item}").get_data(as_text=True)
-    assert "https://repairs.home/go/R-0001" in html
-    assert "localhost" not in html.split("The QR code opens")[1].split("<")[0]
-
-
-def test_an_address_too_long_for_the_label_shows_a_message_not_a_broken_image(tmp_path):
-    app = create_app(
-        {
-            "TESTING": True,
-            "SECRET_KEY": "k",
-            "DATABASE": str(tmp_path / "x.db"),
-            "UPLOAD_DIR": str(tmp_path / "up"),
-            "LABEL_BASE_URL": "http://" + "a" * 90 + ".example",
-        },
-        instance_path=str(tmp_path / "instance"),
-    )
-    from repair_tracker import users
-    from repair_tracker.db import connect
-
-    conn = connect(app.config["DATABASE"])
-    users.create_user(conn, "alice", "correct horse battery")
-    conn.close()
-    client = app.test_client()
-    log_in(client)
-    item = add_item(client)
-    html = client.get(f"/items/{item}").get_data(as_text=True)
-    assert "too long to make a QR code" in html
-    assert f'src="/labels/item/{item}.png"' not in html
-    assert client.get(f"/labels/item/{item}.png").status_code == 400
-
-
-@pytest.mark.parametrize(
-    "base",
-    [
-        "nuc.local",
-        "ftp://nuc.local",
-        "http://nuc.local/path",
-        "http://nuc local",
-        "javascript:alert(1)",
-        "http://nuc.local:99999999",
-        "http://",
-    ],
-)
-def test_a_bad_base_url_stops_the_app_starting(tmp_path, base):
-    with pytest.raises(RuntimeError, match="BASE_URL"):
-        create_app(
-            {
-                "TESTING": True,
-                "SECRET_KEY": "k",
-                "DATABASE": str(tmp_path / "x.db"),
-                "LABEL_BASE_URL": base,
-            },
-            instance_path=str(tmp_path / "instance"),
-        )
-
-
-@pytest.mark.parametrize(
-    "base", ["http://nuc.local:5000", "https://repairs.home", "http://192.168.1.50:5000", ""]
-)
-def test_good_base_urls_are_accepted(tmp_path, base):
+def test_the_old_base_url_setting_is_ignored_and_does_not_stop_the_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("REPAIR_TRACKER_BASE_URL", "not a url at all")
     create_app(
-        {
-            "TESTING": True,
-            "SECRET_KEY": "k",
-            "DATABASE": str(tmp_path / "x.db"),
-            "LABEL_BASE_URL": base,
-        },
+        {"TESTING": True, "SECRET_KEY": "k", "DATABASE": str(tmp_path / "x.db")},
         instance_path=str(tmp_path / "instance"),
     )
+
+
+def test_a_label_too_short_for_the_barcode_shows_a_message_not_a_broken_image(app, signed_in):
+    app.config["LABEL_LENGTH_DOTS"] = 150
+    item = add_item(signed_in)
+    html = signed_in.get(f"/items/{item}").get_data(as_text=True)
+    assert "too long to make a barcode" in html
+    assert f'src="/labels/item/{item}.png"' not in html
+    assert signed_in.get(f"/labels/item/{item}.png").status_code == 400

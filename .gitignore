@@ -24,3 +24,4 @@ secrets/
 
 # Flask instance folder: local database and the generated secret key
 instance/
+instance-demo/

@@ -5,7 +5,6 @@
 #   sudo ./deploy/install.sh                    install, asking before each larger step
 #
 # Options:
-#   --base-url URL     the address phones use, for example http://nuc.local:8080
 #   --port N           the port the app listens on (default 8080)
 #   --lan CIDR         who may reach the app through the firewall, for example 192.168.1.0/24
 #   --ssh-from ADDR    who may SSH in through the firewall, for example 192.168.1.10
@@ -30,7 +29,6 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 
 DRY_RUN=0
 ASSUME_YES=0
-BASE_URL=""
 LAN=""
 SSH_FROM=""
 PORT=8080
@@ -113,7 +111,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
     --yes) ASSUME_YES=1; shift ;;
-    --base-url) BASE_URL="${2:?--base-url needs an address}"; shift 2 ;;
     --port) PORT="${2:?--port needs a number}"; shift 2 ;;
     --lan) LAN="${2:?--lan needs a network}"; shift 2 ;;
     --ssh-from) SSH_FROM="${2:?--ssh-from needs an address}"; shift 2 ;;
@@ -126,9 +123,6 @@ done
 
 if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
   die "The port must be a number from 1024 to 65535."
-fi
-if [ -n "$BASE_URL" ] && ! [[ "$BASE_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
-  die "The base URL must look like http://nuc.local:8080, with no path and no spaces."
 fi
 if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
   die "Run this as root: sudo ./deploy/install.sh"
@@ -159,7 +153,7 @@ step_packages() {
   run apt-get update
   # python3-pkg-resources is listed because gunicorn 20.1 imports it, and a bare Python no
   # longer includes it.
-  run apt-get install -y python3 python3-flask python3-pil python3-segno gunicorn \
+  run apt-get install -y python3 python3-flask python3-pil gunicorn \
     python3-pkg-resources util-linux ufw unattended-upgrades
 }
 
@@ -211,16 +205,11 @@ step_config() {
   if [ -f "$env_file" ]; then
     say "Keeping the existing $env_file"
   else
-    if [ -z "$BASE_URL" ]; then
-      BASE_URL="http://$(hostname).local:$PORT"
-      say "No --base-url given, so QR codes will use $BASE_URL"
-    fi
     write_file "$env_file" 0640 <<EOF
 # Settings for Repair Tracker. systemd reads this when the service starts.
 # After changing it: sudo systemctl restart repair-tracker
 REPAIR_TRACKER_INSTANCE=$DATA_DIR
 REPAIR_TRACKER_BIND=0.0.0.0:$PORT
-REPAIR_TRACKER_BASE_URL=$BASE_URL
 REPAIR_TRACKER_HTTPS=0
 EOF
     run chown "root:$SERVICE_USER" "$env_file"
@@ -343,7 +332,7 @@ step_updates() {
 step_summary() {
   say ""
   say "== Done"
-  say "The app is at ${BASE_URL:-http://$(hostname).local:$PORT}"
+  say "The app is at http://$(hostname).local:$PORT"
   say ""
   say "Next:"
   say "  1. Make the first user:        sudo repair-tracker-admin create-user YOURNAME"

@@ -18,7 +18,7 @@ def results(client, q):
 def test_search_box_is_in_every_page_header_when_signed_in(client, user):
     assert 'role="search"' not in client.get("/login").get_data(as_text=True)
     log_in(client)
-    for url in ("/", "/items", "/stock", "/documents"):
+    for url in ("/reports", "/items", "/stock", "/documents"):
         assert 'role="search"' in client.get(url).get_data(as_text=True), url
 
 
