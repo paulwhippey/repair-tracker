@@ -157,6 +157,17 @@ An arrow on a column heading shows the sort. The sort is in the page address as 
 - Money is plain numbers in pounds with no currency sign, so a spreadsheet can add them up. Times are UTC, as stored. The file starts with a byte order mark so that Excel reads it as UTF-8.
 - A spreadsheet treats a cell starting with `=`, `+`, `-` or `@` as a formula, so text from a field could run when the file is opened. Free text that starts with one of those gets a leading apostrophe. Numbers are left alone.
 
+### Deleting an item
+
+The web app has no way to delete an item, so the repair log and money records stay permanent. `delete-item` (`cli.py`, rules in `deletion.py`) is an administrator's tool for an item made by mistake. It takes the `R-` code or Item ID and the name of the person doing it, shows what will go, and asks for the Item ID to be typed.
+
+- It runs in one write transaction, so it is all or nothing. A test makes the last step fail and checks that nothing changed.
+- The repair log, status history, photo records, document links and parts used are deleted. The stock movements that named the item are kept but no longer point at it, because stock history is never removed.
+- By default the parts go back into stock with a "returned" movement in the deleting user's name, so `check-stock` still agrees. `--keep-stock` leaves the quantity alone.
+- A photo file is removed from disk only if no other photo record uses the same hash, after the transaction has committed.
+- The activity log is kept, with a new line for the deletion. Backups made earlier still hold the item.
+- Item rows have no auto-increment, so deleting the newest item lets the next one reuse its `R-` code. The command says so.
+
 ### Signing in
 
 After signing in the app opens the Items list. A visitor sent to sign in from a particular page, such as a scanned label's address, goes back to that page. The site's address (`/`) counts as no particular page, and redirects to the Items list.
@@ -242,7 +253,8 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `reports.py`, `charts.py` | The Reports figures, and the SVG bar charts |
 | `barcode.py`, `labels.py` | The Code 128 encoder, and drawing the label images |
 | `backup.py` | Backups, restores and the status file, run on its own with `python3 -m repair_tracker.backup` |
-| `cli.py` | `create-user`, `check-stock`, `check-history` and `reindex-search` commands |
+| `cli.py` | `create-user`, `check-stock`, `check-history`, `reindex-search` and `delete-item` commands |
+| `deletion.py` | Deleting an item and what hangs off it, for the `delete-item` command only |
 | `views_items.py`, `views_stock.py`, `views_documents.py`, `views_search.py`, `views_labels.py`, `views_reports.py` | Web pages. They read the form, call the rules and show the result |
 | `wsgi.py` | The entry point gunicorn uses |
 | `deploy/` | The installer, backup and restore scripts, systemd units and example settings |
@@ -289,7 +301,7 @@ Proposed, not agreed:
 - A list of every status change on the item page.
 - Allow Waiting for parts to Scrapped, which is a small change to the flow.
 - A Scan page with an always-focused field, if scans land in the wrong field.
-- Delete a photo or document.
+- Delete a document, a component or a single photo, from the web app.
 - Copy backups to a second place automatically.
 - Block Enter on the receive-stock and stock-check forms.
 - A way to mark an item as having no serial number.

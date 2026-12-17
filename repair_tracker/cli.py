@@ -3,10 +3,10 @@
 import sys
 
 import click
-from flask import Flask
+from flask import Flask, current_app
 from flask.cli import with_appcontext
 
-from . import history, search, stock, users
+from . import deletion, history, images, items, search, stock, users
 from .db import get_db
 
 
@@ -67,8 +67,81 @@ def reindex_search_command() -> None:
     click.echo("Search index rebuilt.")
 
 
+@click.command("delete-item")
+@click.argument("code")
+@click.option("--user", "username", required=True, help="Who is deleting it, for the activity log.")
+@click.option("--yes", is_flag=True, help="Do not ask for confirmation.")
+@click.option("--dry-run", is_flag=True, help="Show what would be deleted and stop.")
+@click.option(
+    "--keep-stock",
+    is_flag=True,
+    help="Do not put the item's parts back into stock, because they really were used up.",
+)
+@with_appcontext
+def delete_item_command(
+    code: str, username: str, yes: bool, dry_run: bool, keep_stock: bool
+) -> None:
+    """Delete an item and its repair log, photos, status history and parts used.
+
+    CODE is the item's R- code (R-0007) or its 12 digit Item ID. The web app cannot delete
+    items. This is for items made by mistake. Make a backup first: this cannot be undone.
+    """
+    db = get_db()
+    user = db.execute(
+        "SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)
+    ).fetchone()
+    if user is None:
+        raise click.ClickException(f"There is no user called '{username}'.")
+    try:
+        item = deletion.find_item(db, code)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
+    counts = deletion.summary(db, item)
+    code_text = items.item_code(item["id"])
+    click.echo(f"{code_text}  Item ID {item['item_ref']}  {item['make']} {item['model']}")
+    click.echo(f"Status: {item['status']}   Acquired: {item['acquired_on']}")
+    click.echo("This will delete:")
+    click.echo(f"  {counts['log_entries']} repair log entries")
+    click.echo(f"  {counts['status_changes']} status history rows")
+    click.echo(f"  {counts['photos']} photo records")
+    click.echo(f"  {counts['document_links']} document links")
+    click.echo(f"  {counts['part_lines']} parts used lines ({counts['parts']} parts)")
+    if counts["part_lines"]:
+        click.echo(
+            "The parts stay as used and stock is not changed."
+            if keep_stock
+            else "The parts will be put back into stock."
+        )
+    if item["status"] == "sold":
+        click.echo("WARNING: this item was sold. Deleting it removes the sale from the profit.")
+    if dry_run:
+        click.echo("Dry run: nothing was deleted.")
+        return
+    if not yes:
+        click.echo("This cannot be undone. Make a backup first if you are not sure.")
+        answer = click.prompt(f"Type the Item ID {item['item_ref']} to delete it", default="")
+        if answer.strip() != item["item_ref"]:
+            raise click.ClickException("That does not match. Nothing was deleted.")
+    try:
+        orphans = deletion.delete_item(db, user["id"], item["id"], keep_stock=keep_stock)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
+    removed = 0
+    for sha, ext in orphans:
+        path = images.path_for(current_app.config["UPLOAD_DIR"], sha, ext)
+        try:
+            path.unlink()
+            removed += 1
+        except FileNotFoundError:
+            pass
+    click.echo(f"Deleted {code_text}. {removed} photo file(s) removed from disk.")
+    click.echo("Note: if this was the newest item, the next item added will reuse its R- code.")
+    click.echo("Run check-stock and check-history to confirm everything still adds up.")
+
+
 def init_app(app: Flask) -> None:
     app.cli.add_command(create_user_command)
     app.cli.add_command(check_stock_command)
     app.cli.add_command(check_history_command)
     app.cli.add_command(reindex_search_command)
+    app.cli.add_command(delete_item_command)

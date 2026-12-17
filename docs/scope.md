@@ -53,6 +53,11 @@ Two people, each with their own login. Every change records who made it and when
 - The Items, Stock and Documents lists sort by clicking a column heading, in both directions, and keep their filters. Until a heading is clicked each list keeps its usual order.
 - CSV export of items, components and stock movements, for spreadsheets.
 
+### Administration
+
+- `repair-tracker-admin` runs the app's commands on the host: `create-user`, `check-stock`, `check-history`, `reindex-search` and `delete-item`.
+- `delete-item` removes an item made by mistake, with its repair log, photos, status history and parts used. It takes the item's `R-` code or Item ID and the name of the person doing it, offers a dry run, and asks for the Item ID to be typed before deleting. The parts go back into stock. The web app cannot delete items.
+
 ### The host
 
 - **Start on boot.** The app starts automatically after boot and restarts if it fails, from a systemd service in a sandbox. An install script sets this up on Ubuntu 24.04 and can be run again to upgrade.
@@ -77,11 +82,11 @@ Proposed, but not agreed:
 - A list of every status change, with who made it, on the item page. The data is already stored.
 - Allow Waiting for parts to Scrapped. An item given up on while waiting cannot be scrapped today.
 - A Scan page with an always-focused field, if a scan lands in the wrong field often enough to be a nuisance. The search box is focused on the Reports, Items and Stock pages, and has an access key.
-- Delete a photo or document, checking that nothing else uses the file.
 - Copy backups to a second place automatically, such as a USB disk or a cloud drive.
 - Stop Enter submitting the receive-stock and stock-check forms, as on the Add and Edit forms.
 - A way to record that an item has no serial number, since the form insists on one.
 - An uninstall script.
+- Deleting a document, a component, or a single photo (items can be deleted from the command line only).
 
 ## Out of scope
 

@@ -81,7 +81,7 @@ sudo repair-tracker-admin create-user yourname
 ```
 
 `repair-tracker-admin` runs the app's own commands as the app's user:
-`create-user`, `check-stock`, `check-history` and `reindex-search`.
+`create-user`, `check-stock`, `check-history`, `reindex-search` and `delete-item`.
 
 ## 4. What the installer sets up
 
@@ -171,6 +171,7 @@ sudo repair-tracker-backup --force        # back up now
 sudo repair-tracker-admin check-stock     # check the stock figures add up
 sudo repair-tracker-admin check-history   # check each item's status history agrees
 sudo repair-tracker-admin reindex-search  # rebuild search if it seems wrong
+sudo repair-tracker-admin delete-item R-0007 --user alice   # delete an item made by mistake
 sudo apt update && sudo apt upgrade       # Ubuntu security updates also happen by themselves
 ```
 
@@ -180,11 +181,27 @@ To upgrade the app: update the project folder on the host (`git pull`), then run
 When upgrading a host that was installed before the status history existed (migration 0008), the upgrade rebuilds each item's history from the activity log. Afterwards run `sudo repair-tracker-admin check-history`. It should say the histories are consistent. If it names an item, open that item and compare the repair log with the stage bar. It means the log was missing a line, and the item's history was made to end in the right place.
 An old `REPAIR_TRACKER_BASE_URL` line in `/etc/repair-tracker/repair-tracker.env` is no longer used, and can be deleted. Labels no longer hold a web address.
 
+### Deleting an item
+For an item made by mistake. Make a backup first, because it cannot be undone.
+```
+sudo repair-tracker-backup --force
+sudo repair-tracker-admin delete-item R-0007 --user alice --dry-run   # show what would go
+sudo repair-tracker-admin delete-item R-0007 --user alice
+```
+The code can be the `R-` code or the 12 digit Item ID. `--user` is who is doing it, and goes on the
+activity log. The command lists what will be deleted (repair log, status history, photo records,
+document links and parts used) and asks you to type the Item ID. `--yes` skips the question.
+- The parts used go back into stock, with a "returned" stock movement, so the stock figures still
+  add up. Use `--keep-stock` if they really were used up.
+- A photo file is deleted from disk only if no other photo uses it.
+- The activity log keeps a line saying who deleted what.
+- If it was the newest item, the next item added reuses its `R-` code.
+- Afterwards run `check-stock` and `check-history`. Old backups still hold the item.
 ## 10. Known limits
 
 - The newest version is not confirmed on the host yet. Report anything that behaves differently from this guide.
 - No HTTPS yet. The sign-in and everything else travel unencrypted across the home network.
-- Photos and documents cannot be deleted, so backups only ever add to the shared file store.
+- The web app cannot delete anything. `delete-item` removes an item made by mistake (see below). Documents and components cannot be deleted, and backups keep every photo and PDF they have seen, so they only ever add to the shared file store.
 - There is no uninstall script. To remove it: stop and disable the service and timer, delete the
   unit files and `/opt/repair-tracker`, and keep or delete `/var/lib/repair-tracker` as you wish.
 - The firewall rules are for IPv4 sources. Incoming IPv6 is blocked by default.
