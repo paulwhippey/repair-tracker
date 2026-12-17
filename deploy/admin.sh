@@ -4,6 +4,7 @@
 #   sudo repair-tracker-admin create-user alice
 #   sudo repair-tracker-admin check-stock
 #   sudo repair-tracker-admin reindex-search
+#   sudo repair-tracker-admin delete-item R-0007 --user alice
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
