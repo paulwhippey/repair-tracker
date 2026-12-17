@@ -2,7 +2,7 @@
 
 A small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.
 
-> **Status: early development, in daily use on a home network.** Everything described below is built and tested. The newest changes (barcode labels, the reports page, backups to the local disk) still need a real label printed and scanned, and need installing on the host. See [What is next](#what-is-next).
+> **Status: early development, in daily use on a home network.** Everything described below is built and tested. Printed barcode labels have been checked on the P21 and scan correctly. The newest changes (the reports page, backups to the local disk) still need installing on the host. See [What is next](#what-is-next).
 
 The design favours clear, readable code over cleverness.
 
@@ -44,10 +44,9 @@ The app is for use on a home network only and is not meant to be exposed to the 
 
 ## What is next
 
-1. Print one item label and one part label on the P21 and scan them with the real scanner.
-2. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk.
-3. HTTPS with Caddy and a local certificate authority.
-4. Print straight from the host to the P21 over Bluetooth (optional).
+1. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk.
+2. HTTPS with Caddy and a local certificate authority.
+3. Print straight from the host to the P21 over Bluetooth (optional).
 
 Smaller ideas that are not agreed yet, such as filters on the Items list and a list of every status change, are in [scope.md](docs/scope.md#what-is-next).
 

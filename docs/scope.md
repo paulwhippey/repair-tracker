@@ -1,6 +1,6 @@
 # Repair Tracker: Scope
 
-Status: the app is built and tested. The newest changes (barcode labels and scanner lookup, reports, local-disk backups) still need a real label printed and scanned, and need installing on the host. See "What is next".
+Status: the app is built and tested. Printed barcode labels have been checked on the P21 and scan correctly, with no clipping. The newest changes (reports, local-disk backups) still need installing on the host. See "What is next".
 
 ## Purpose
 
@@ -71,10 +71,9 @@ In the order I would do them.
 
 | # | What | Why |
 |---|---|---|
-| 1 | Print one item label and one part label on the P21, and scan them with the real scanner | The barcodes decode correctly on screen, but none has been printed. This confirms the 2 dot bars scan, the large text is not clipped at the ends, and which way to turn the label for the Nelko app |
-| 2 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore | The host has not yet run the newest version. A backup of the live data should also be copied off the host's disk |
-| 3 | HTTPS with Caddy and a local certificate authority | The sign-in travels in plain text across the home network. Browsers on the network need to trust the certificate |
-| 4 | Print straight from the host to the P21 over Bluetooth (optional) | Saves downloading the image and opening the Nelko app. Sends the same barcode image. The protocol is unofficial, so image download stays as the fallback |
+| 1 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore | The host has not yet run the newest version. A backup of the live data should also be copied off the host's disk |
+| 2 | HTTPS with Caddy and a local certificate authority | The sign-in travels in plain text across the home network. Browsers on the network need to trust the certificate |
+| 3 | Print straight from the host to the P21 over Bluetooth (optional) | Saves downloading the image and opening the Nelko app. Sends the same barcode image. The protocol is unofficial, so image download stays as the fallback |
 
 Proposed, but not agreed:
 
@@ -118,11 +117,11 @@ Proposed, but not agreed:
 
 ## Assumptions to confirm
 
-- The Nelko P21 prints at 203 dpi with a 96-dot (12 mm) wide head, so a 14 x 40 mm label is a 96 x 320 pixel image. This comes from a community reverse-engineering project (merlinschumacher/nelko-p21-print), not from Nelko. Print one test label to check.
+- The Nelko P21 prints at 203 dpi with a 96-dot (12 mm) wide head, so a 14 x 40 mm label is a 96 x 320 pixel image. This comes from a community reverse-engineering project (merlinschumacher/nelko-p21-print), not from Nelko. Labels printed from it came out correctly.
 - The host is an Intel NUC5i3RYK (i3 CPU, 8 GB RAM, 111.8 GB SSD) running Ubuntu 24.04.5 LTS with Python 3.12.3. The CMOS battery has been replaced, so the clock should survive power-off.
 - The host is powered on only when needed, so backups run at boot, not on a schedule.
 - The barcode scanner supports keyboard mode and Code 128, and sends Enter after each scan. Current iMacs have USB-C ports only, so check the scanner's connector.
-- The smallest Code 128 size that prints and scans reliably on the P21 is expected to be 2 dots a bar (0.25 mm). The printed test in "What is next" settles it.
+- The smallest Code 128 size that prints and scans reliably on the P21 is 2 dots a bar (0.25 mm). Labels printed at that size scan correctly.
 
 ## Success criteria
 
@@ -131,5 +130,5 @@ Proposed, but not agreed:
 - The app and backup both work after a cold boot with no manual steps beyond installing.
 - A restore from a backup folder onto a fresh host is tested once and works.
 - The app is not reachable from the guest network.
-- Scanning a printed label with the scanner opens the right item or component, first time.
+- Scanning a printed label with the scanner opens the right item or component, first time. Confirmed for barcodes on the P21.
 - The Reports page totals match the profit on the item pages and in the CSV export.
