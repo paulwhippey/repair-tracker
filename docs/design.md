@@ -168,6 +168,19 @@ The web app has no way to delete an item, so the repair log and money records st
 - The activity log is kept, with a new line for the deletion. Backups made earlier still hold the item.
 - Item rows have no auto-increment, so deleting the newest item lets the next one reuse its `R-` code. The command says so.
 
+### Host status
+
+![Host status](images/host-sequence.png)
+
+`hoststatus.py` works out a snapshot of the host, with no web code. It feeds the Host page (`views_host.py`, `host.html`), the warning banner and the `host-status` command, so all three agree.
+
+- **What it reads.** `/proc/meminfo`, `/proc/loadavg` and `/proc/uptime`, the thermal zones under `/sys/class/thermal/`, `/run/reboot-required`, Ubuntu's `/var/lib/update-notifier/updates-available`, `/etc/os-release`, the disk's size from the operating system, the database and the photo and backup folders. It only reads. The service sandbox allows all of these, because `ProtectSystem=strict` and `ProtectKernelTunables` make folders read-only and do not hide them.
+- **Testable.** The parsers take text, and every folder comes from a `Sources` object (the defaults are the real host, and the app's `HOST_PROC_DIR`, `HOST_SYS_DIR`, `HOST_RUN_DIR`, `HOST_UPDATE_NOTIFIER_DIR` and `HOST_OS_RELEASE` settings change them). Tests build sample folders. A reader that finds nothing, as on a Mac where there is no `/proc`, shows "Not available" and never raises.
+- **Levels.** Each line is OK, info, warning or problem, and the page says which in words, not only colour. Disk uses the percentage `df` shows (used divided by used plus available, so reserved blocks do not count), warning at 85% and problem at 95%, set by `HOST_DISK_WARN_PERCENT` and `HOST_DISK_ERROR_PERCENT`. Memory warns at 10% available and fails at 5%. Temperature takes the hottest sensor, warning at 80 °C and problem at 95 °C. A restart-needed file is a warning. Load and updates waiting are shown but never warn, because a busy minute is normal and security updates install by themselves.
+- **Where the backups are.** The web app does not know the backup folder, which is set in `backup.conf` and read only by the root scripts. The backup tool now records it as `dest` in `backup-status.json`, and a restore keeps the one already recorded. The Host page reads it from there. Until the first backup it says the folder is not known. If the backups and the data are on the same disk (checked by comparing the disks' device numbers), it shows one disk line and says the backups would go with the disk.
+- **The banner.** It is worked out on every page a signed-in person opens, in "quick" mode, which reads a few small files and asks the disk its size but does not walk the photo and backup folders. A test checks that. A failed or overdue backup already has its own banner, so it is left out of the host one. `REPAIR_TRACKER_HOST_BANNER=0` turns the banner off. The tests turn it off by default, because it reads the real disk, which could be nearly full where they run.
+- **Not included.** Disk health (SMART) needs root, so it is not read. There is no history, because the host is often off and a snapshot is enough.
+
 ### Signing in
 
 After signing in the app opens the Items list. A visitor sent to sign in from a particular page, such as a scanned label's address, goes back to that page. The site's address (`/`) counts as no particular page, and redirects to the Items list.
@@ -231,6 +244,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - A migration test that upgrades a database that already holds data, including the status history rebuilt from the activity log.
 - Login, CSRF and upload tests, including rejected file types. A test walks every route to check that each needs a login and each POST needs a CSRF token.
 - Page tests for the layout (every panel present once, every tag closed), the new-tab links, the stage bar having nothing to click, the forms ignoring Enter and insisting on their required details, the scan lookup, and every report and download.
+- Host status tests that build sample `/proc`, `/sys` and `/run` folders, check every level boundary and that nothing is written, and check the page, the banner and the command.
 - Label tests that check every bar of a drawn label against the encoding.
 - Shell script tests that run `install.sh`, `backup.sh` and `restore.sh` with fake `runuser`, `systemctl` and similar commands and check what they did and in what order.
 - `scripts/load_test_data.py` fills a database with made-up data (36 items, 15 parts and 4 documents over 18 months) for trying the app on a development machine. A test runs it and then loads every page.
@@ -253,7 +267,8 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `reports.py`, `charts.py` | The Reports figures, and the SVG bar charts |
 | `barcode.py`, `labels.py` | The Code 128 encoder, and drawing the label images |
 | `backup.py` | Backups, restores and the status file, run on its own with `python3 -m repair_tracker.backup` |
-| `cli.py` | `create-user`, `check-stock`, `check-history`, `reindex-search` and `delete-item` commands |
+| `cli.py` | `create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status` commands |
+| `hoststatus.py`, `views_host.py` | The host snapshot (disk, memory, load, temperature, updates, backups), and the Host page |
 | `deletion.py` | Deleting an item and what hangs off it, for the `delete-item` command only |
 | `views_items.py`, `views_stock.py`, `views_documents.py`, `views_search.py`, `views_labels.py`, `views_reports.py` | Web pages. They read the form, call the rules and show the result |
 | `wsgi.py` | The entry point gunicorn uses |

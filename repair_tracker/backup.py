@@ -82,12 +82,34 @@ def _write_json(path: Path, data: dict) -> None:
 # --- the status the web app shows -----------------------------------------------------
 
 
-def write_status(data_dir: Path, ok: bool, message: str, now: datetime | None = None) -> None:
+def read_dest(data_dir: Path) -> str | None:
+    """The backup folder the last backup was made in, as the status file records it."""
+    try:
+        value = json.loads((Path(data_dir) / STATUS_NAME).read_text()).get("dest")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and value else None
+
+
+def write_status(
+    data_dir: Path,
+    ok: bool,
+    message: str,
+    now: datetime | None = None,
+    dest: Path | None = None,
+) -> None:
+    """Record how the last backup or restore went, for the web app to show.
+
+    dest is the backup folder, so that the host status page can report on its disk. When it is
+    not given (a restore, or a failure before the folder is known) the one already recorded
+    is kept.
+    """
     moment = now or _now()
-    _write_json(
-        Path(data_dir) / STATUS_NAME,
-        {"ok": ok, "when": _iso(moment), "message": message[:300]},
-    )
+    status = {"ok": ok, "when": _iso(moment), "message": message[:300]}
+    folder = str(dest) if dest is not None else read_dest(data_dir)
+    if folder:
+        status["dest"] = folder
+    _write_json(Path(data_dir) / STATUS_NAME, status)
 
 
 def banner_message(path, stale_days: int = 30, now: datetime | None = None) -> str | None:
@@ -297,12 +319,14 @@ def run_backup(
     try:
         result = _run_backup(data_dir, dest, keep, min_interval_hours, force, moment)
     except BackupError as error:
-        write_status(data_dir, False, str(error), moment)
+        write_status(data_dir, False, str(error), moment, dest)
         raise
     except Exception as error:  # a failed backup must always be flagged
-        write_status(data_dir, False, f"Unexpected error: {type(error).__name__}: {error}", moment)
+        write_status(
+            data_dir, False, f"Unexpected error: {type(error).__name__}: {error}", moment, dest
+        )
         raise BackupError(f"Unexpected error: {type(error).__name__}: {error}") from error
-    write_status(data_dir, result["problem"] is None, result["message"], moment)
+    write_status(data_dir, result["problem"] is None, result["message"], moment, dest)
     return result
 
 

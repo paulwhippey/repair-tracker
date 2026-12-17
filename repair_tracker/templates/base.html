@@ -29,6 +29,9 @@
   {% if g.user and backup_warning %}
   <p class="flash error banner" role="alert">{{ backup_warning }}</p>
   {% endif %}
+  {% if g.user and host_warning %}
+  <p class="flash {{ host_warning[1] }} banner" role="alert">{{ host_warning[0] }} <a href="{{ url_for('host.show_host') }}">Host status</a></p>
+  {% endif %}
   <main>
     {% for category, message in get_flashed_messages(with_categories=true) %}
     <p class="flash {{ category }}" role="alert">{{ message }}</p>

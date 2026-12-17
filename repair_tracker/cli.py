@@ -6,7 +6,7 @@ import click
 from flask import Flask, current_app
 from flask.cli import with_appcontext
 
-from . import deletion, history, images, items, search, stock, users
+from . import deletion, history, hoststatus, images, items, search, stock, users
 from .db import get_db
 
 
@@ -65,6 +65,35 @@ def reindex_search_command() -> None:
     """Rebuild the search tables from the real data. Use it if search ever seems out of step."""
     search.rebuild_index(get_db())
     click.echo("Search index rebuilt.")
+
+
+@click.command("host-status")
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Exit with an error if anything is at warning or problem level, for scripts.",
+)
+@with_appcontext
+def host_status_command(check: bool) -> None:
+    """Show disk, memory, load, temperature, updates and backups for this host."""
+    report = hoststatus.collect(hoststatus.Sources.from_config(current_app.config))
+    for section in report.sections:
+        if not section.lines:
+            continue
+        click.echo(section.title.upper())
+        for line in section.lines:
+            marker = f"  [{line.word}]" if line.word and line.level != hoststatus.OK else ""
+            click.echo(f"  {line.label + ':':<42} {line.value}{marker}")
+            if line.detail and line.level in (hoststatus.WARN, hoststatus.ERROR):
+                click.echo(f"      {line.detail}")
+        click.echo("")
+    problems = report.problems()
+    if problems:
+        click.echo(f"{len(problems)} thing(s) need attention.")
+        if check:
+            raise click.exceptions.Exit(1)
+    else:
+        click.echo("Nothing needs attention.")
 
 
 @click.command("delete-item")
@@ -145,3 +174,4 @@ def init_app(app: Flask) -> None:
     app.cli.add_command(check_history_command)
     app.cli.add_command(reindex_search_command)
     app.cli.add_command(delete_item_command)
+    app.cli.add_command(host_status_command)

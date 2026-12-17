@@ -5,6 +5,7 @@
 #   sudo repair-tracker-admin check-stock
 #   sudo repair-tracker-admin reindex-search
 #   sudo repair-tracker-admin delete-item R-0007 --user alice
+#   sudo repair-tracker-admin host-status
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then

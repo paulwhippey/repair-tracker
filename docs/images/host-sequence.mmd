@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant U as Signed-in user
+  participant P as Any page, or the Host page
+  participant H as hoststatus.py
+  participant OS as /proc, /sys, /run and the disks
+  participant B as backup-status.json
+  U->>P: Open a page
+  P->>H: Collect (quick for the banner, full for the Host page)
+  H->>B: Where were the backups last made
+  H->>OS: Memory, load, uptime, temperature, restart notice, disk sizes
+  H->>OS: Full only: updates waiting, folder sizes
+  H-->>P: Lines, each OK, info, warning or problem
+  alt Banner and something is wrong
+    P-->>U: Banner: the host needs attention, with a link to Host
+  end
+  alt Host page
+    P-->>U: Table of every line, with the status in words
+  end

@@ -55,7 +55,10 @@ Two people, each with their own login. Every change records who made it and when
 
 ### Administration
 
-- `repair-tracker-admin` runs the app's commands on the host: `create-user`, `check-stock`, `check-history`, `reindex-search` and `delete-item`.
+- **Host status.** A Host page (`/host`, linked from the Reports page) shows how the host is doing: the disk holding the data and the one holding the backups, memory and swap, load, temperature, uptime, whether a restart is needed, updates waiting, the last backup and how many are kept, and the size of the database, photos and backups. Each line has a status in words (OK, Warning or Problem). Disk space warns at 85% full and shows a problem at 95%. Memory warns at 10% available and shows a problem at 5%. Temperature warns at 80 °C and shows a problem at 95 °C. If the backups are on the same disk as the data, it says so.
+- **Warning banner.** When the disk or memory is short, the host is hot, or a restart is needed, a banner at the top of every page says so, with a link to the Host page. A failed or overdue backup keeps its own banner. The host banner can be turned off with `REPAIR_TRACKER_HOST_BANNER=0`.
+- `repair-tracker-admin host-status` prints the same figures in a terminal, and `--check` exits with an error if anything is at warning level, for scripts.
+- `repair-tracker-admin` runs the app's commands on the host: `create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status`.
 - `delete-item` removes an item made by mistake, with its repair log, photos, status history and parts used. It takes the item's `R-` code or Item ID and the name of the person doing it, offers a dry run, and asks for the Item ID to be typed before deleting. The parts go back into stock. The web app cannot delete items.
 
 ### The host
@@ -82,6 +85,7 @@ Proposed, but not agreed:
 - Allow Waiting for parts to Scrapped. An item given up on while waiting cannot be scrapped today.
 - A Scan page with an always-focused field, if a scan lands in the wrong field often enough to be a nuisance. The search box is focused on the Reports, Items and Stock pages, and has an access key.
 - Copy backups to a second place automatically, such as a USB disk or a cloud drive.
+- Disk health (SMART) on the Host page. It needs root, so it would take a small root timer that writes a file for the app to read, like the backup status.
 - Stop Enter submitting the receive-stock and stock-check forms, as on the Add and Edit forms.
 - A way to record that an item has no serial number, since the form insists on one.
 - An uninstall script.
