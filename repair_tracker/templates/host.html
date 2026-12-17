@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Host - Repair Tracker{% endblock %}
+{% block content %}
+<h1>Host</h1>
+<p><a href="{{ url_for('reports.index') }}">Reports</a></p>
+{% if problems %}
+<p class="flash {{ 'error' if problems|selectattr('level', 'equalto', 'error')|list else 'warn' }}" role="status">
+  {{ problems|length }} thing{{ 's' if problems|length != 1 }} need{{ 's' if problems|length == 1 }} attention. They are marked below.
+</p>
+{% else %}
+<p class="flash success" role="status">Nothing needs attention.</p>
+{% endif %}
+<p class="note">Checked {{ report.collected_at|local_time }}. Reload the page to check again. It reads the host and changes nothing.</p>
+<div class="report-panels">
+{% for section in report.sections %}
+{% if section.lines %}
+<section class="panel">
+  <h2>{{ section.title }}</h2>
+  <table class="host-table">
+    <thead><tr><th>What</th><th>Now</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for line in section.lines %}
+    <tr>
+      <td>{{ line.label }}</td>
+      <td>{{ line.value }}{% if line.detail %}<br><small>{{ line.detail }}</small>{% endif %}</td>
+      <td class="status-{{ line.level }}">{{ line.word }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endfor %}
+</div>
+{% endblock %}

@@ -137,3 +137,13 @@ tfoot th { border-top: 2px solid #999; }
 .chart .bar-used, .chart .bar-sold { fill: #c9801c; }
 
 .required { font-weight: 400; font-size: 0.85em; color: #555; }
+
+/* --- Host status --- */
+.flash.warn { background: #fff4d6; color: #5c4300; }
+.status-warn { color: #7a5200; font-weight: 600; }
+.status-error { color: #8a1c1c; font-weight: 600; }
+.status-ok { color: #1d6b32; }
+.banner a { color: inherit; text-decoration: underline; }
+.host-table { table-layout: fixed; }
+.host-table th:nth-child(1) { width: 30%; }
+.host-table th:nth-child(3) { width: 12%; }

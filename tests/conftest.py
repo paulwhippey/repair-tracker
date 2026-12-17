@@ -20,6 +20,8 @@ def _ignore_the_hosts_settings(monkeypatch):
         "REPAIR_TRACKER_BACKUP_CONF",
     ):
         monkeypatch.delenv(name, raising=False)
+    # The warning banner reads the real disk, which could be nearly full where tests run.
+    monkeypatch.setenv("REPAIR_TRACKER_HOST_BANNER", "0")
 
 
 @pytest.fixture

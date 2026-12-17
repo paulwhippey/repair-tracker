@@ -81,7 +81,7 @@ sudo repair-tracker-admin create-user yourname
 ```
 
 `repair-tracker-admin` runs the app's own commands as the app's user:
-`create-user`, `check-stock`, `check-history`, `reindex-search` and `delete-item`.
+`create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status`.
 
 ## 4. What the installer sets up
 
@@ -171,6 +171,7 @@ sudo repair-tracker-backup --force        # back up now
 sudo repair-tracker-admin check-stock     # check the stock figures add up
 sudo repair-tracker-admin check-history   # check each item's status history agrees
 sudo repair-tracker-admin reindex-search  # rebuild search if it seems wrong
+sudo repair-tracker-admin host-status     # disk, memory, temperature, updates, backups
 sudo repair-tracker-admin delete-item R-0007 --user alice   # delete an item made by mistake
 sudo apt update && sudo apt upgrade       # Ubuntu security updates also happen by themselves
 ```
@@ -181,6 +182,13 @@ To upgrade the app: update the project folder on the host (`git pull`), then run
 When upgrading a host that was installed before the status history existed (migration 0008), the upgrade rebuilds each item's history from the activity log. Afterwards run `sudo repair-tracker-admin check-history`. It should say the histories are consistent. If it names an item, open that item and compare the repair log with the stage bar. It means the log was missing a line, and the item's history was made to end in the right place.
 An old `REPAIR_TRACKER_BASE_URL` line in `/etc/repair-tracker/repair-tracker.env` is no longer used, and can be deleted. Labels no longer hold a web address.
 
+### Host status
+The same figures are on the Host page in the app (a link on the Reports page, and in the banner when something needs attention).
+```
+sudo repair-tracker-admin host-status           # print everything
+sudo repair-tracker-admin host-status --check   # exit with an error if anything needs attention
+```
+A banner appears at the top of every page when a disk is 85% full or more, memory is nearly all used, the host is hot, or a restart is needed to finish an update. To turn the banner off, add `REPAIR_TRACKER_HOST_BANNER=0` to `/etc/repair-tracker/repair-tracker.env` and restart the app. Backups are on the same disk as the data unless you changed `BACKUP_DIR`, and the page says so. The backup folder is only known after the first backup has run.
 ### Deleting an item
 For an item made by mistake. Make a backup first, because it cannot be undone.
 ```

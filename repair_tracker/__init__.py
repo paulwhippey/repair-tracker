@@ -6,19 +6,21 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from flask import Flask
+from flask import Flask, g
 
 from . import (
     auth,
     cli,
     csrf,
     db,
+    hoststatus,
     items,
     money,
     stages,
     status,
     stock,
     views_documents,
+    views_host,
     views_items,
     views_labels,
     views_reports,
@@ -76,6 +78,11 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         # none for this many days, shows a warning on every page.
         BACKUP_STATUS_FILE=os.path.join(app.instance_path, backup.STATUS_NAME),
         BACKUP_STALE_DAYS=30,
+        # The warning at the top of every page when the host is short of disk or memory, too
+        # hot, or needs a restart. REPAIR_TRACKER_HOST_BANNER=0 turns it off.
+        HOST_BANNER=os.environ.get("REPAIR_TRACKER_HOST_BANNER", "1") != "0",
+        HOST_DISK_WARN_PERCENT=85,
+        HOST_DISK_ERROR_PERCENT=95,
     )
     if test_config:
         app.config.update(test_config)
@@ -89,6 +96,7 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     cli.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(views_reports.bp)
+    app.register_blueprint(views_host.bp)
     app.register_blueprint(views_items.bp)
     app.register_blueprint(views_stock.bp)
     app.register_blueprint(views_documents.bp)
@@ -109,6 +117,15 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
                 app.config["BACKUP_STATUS_FILE"], app.config["BACKUP_STALE_DAYS"]
             )
         }
+
+    @app.context_processor
+    def host_warning():
+        # Worked out for every page a signed-in person opens, so it only reads a few small
+        # files and asks the disk its size. The photo and backup folders are not walked.
+        if not app.config["HOST_BANNER"] or g.get("user") is None:
+            return {"host_warning": None}
+        report = hoststatus.collect(hoststatus.Sources.from_config(app.config), quick=True)
+        return {"host_warning": hoststatus.banner_text(report)}
 
     app.jinja_env.filters["pounds"] = money.format_pence
     app.jinja_env.filters["days_text"] = stages.days_text
