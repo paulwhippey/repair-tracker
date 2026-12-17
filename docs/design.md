@@ -98,8 +98,8 @@ All the steps run in one database transaction that takes the write lock first (`
 - The label is drawn the way it reads on the item, 320 dots wide and 96 high, which is 40 x 12 mm at the P21's 203 dpi, inside a 14 x 40 mm label. It is pure black and white, because the printer has no grey, and the PNG records 203 dpi. The text is as large as fits across the top (the 12 digit Item ID gets digits about 4 mm tall), shrunk further for a long part number and then cut short with "...". The barcode is 44 dots (5.4 mm) tall along the bottom.
 - The barcode is drawn at 2 dots a module (0.25 mm), the largest that fits with the 10 module quiet zones scanners need, so a 12 digit code takes 242 of the 320 dots. A longer label gets 3 dots if it fits. A code too long for 2 dots is refused with a message, and the item or stock page shows that message in place of the image.
 - Digit-only codes use Code 128 subset C, two digits to a symbol, and anything else (such as `C-0001`) uses subset B. The encoder is checked against known encodings from an independent library and the standard's symbol table, and every bar of a drawn label is checked against the encoding.
-- macOS's own barcode reader decoded labels made by the app, flat and turned, including Item IDs holding `99` (a pair that one common Python Code 128 library drops). The automated tests cannot do this on every machine, and a printed label should still be scanned with the real scanner.
-- The label can be turned a quarter turn, clockwise or anticlockwise, to 96 wide and 320 high, which is the shape the printer is sent. Which turn the Nelko app wants is not known, so both are offered.
+- macOS's own barcode reader decoded labels made by the app, flat and turned, including Item IDs holding `99` (a pair that one common Python Code 128 library drops). The automated tests cannot do this on every machine. Labels printed on the P21 were also read correctly by the real scanner, with no clipping of the text.
+- The label can be turned a quarter turn, clockwise or anticlockwise, to 96 wide and 320 high, which is the shape the printer is sent. Both turns are offered, and which one is used does not matter, because the label is a plain rectangle that reads the same either way up.
 - The scanner types the characters as if from a US keyboard. Digits and the hyphen come out right on any keyboard layout. Other symbols can come out wrong, which is why only digits and the `C-` code are encoded, and part numbers are not.
 - The Add and Edit forms for items and components start with a hidden, disabled submit button. Pressing Enter in a field presses the form's first submit button, so with that one disabled Enter does nothing, and only the Save button saves. This needs no JavaScript.
 
@@ -235,7 +235,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - Shell script tests that run `install.sh`, `backup.sh` and `restore.sh` with fake `runuser`, `systemctl` and similar commands and check what they did and in what order.
 - `scripts/load_test_data.py` fills a database with made-up data (36 items, 15 parts and 4 documents over 18 months) for trying the app on a development machine. A test runs it and then loads every page.
 - GitHub Actions runs everything on every pull request, with lint, `bandit`, `pip-audit`, `shellcheck` and a secret scan.
-- Manual: a printed test label on the P21 scanned with the real scanner.
+- Checked by hand: labels printed on the P21 scan correctly with the real scanner and are not clipped.
 
 ## 9. Code layout
 
@@ -264,10 +264,6 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 | Item | Note |
 |---|---|
-| Barcode print quality | A 12 digit Code 128 barcode only fits the label at 2 dots a bar (0.25 mm), where thermal print blur can matter. Print one of each label and scan it with the real scanner. If it does not read, the options are a shorter code or a longer label |
-| Label text clipping | The Item ID uses nearly the whole 40 mm, leaving about 0.4 mm at each end. Check that the printer does not clip it |
-| Label orientation | Which way to turn the label for the Nelko app is not known. Print a test label turned each way |
-| Label size and resolution | The 96 x 320 pixel size and 203 dpi come from a community project, not Nelko |
 | Scanner behaviour | The scanner must be in keyboard mode and send Enter. A keyboard-mode scanner types into whichever field has focus, so a scan while a note is being typed would put the code in the note |
 | Backups on the same disk | A failed disk loses the data and the backups together. Copy the backup folder elsewhere now and then, and test restores |
 | Newest version on the host | The installer, units and scripts are tested with fake commands, and an earlier version has been installed on the host. Run the dry run first, follow `install.md`, and test a restore |
@@ -286,10 +282,9 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 Also in `scope.md`, in the order I would do them.
 
-1. **Print and scan a real label.** One item label and one part label on the P21, scanned with the scanner. This settles the barcode size, clipping and orientation risks above.
-2. **Install the latest version on the host.** Then run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk.
-3. **HTTPS.** Caddy in front of the app with a local certificate authority. The app listens on `127.0.0.1` and `REPAIR_TRACKER_HTTPS=1` makes the session cookie secure-only. Browsers on the network need to trust the certificate.
-4. **Direct label printing (optional).** The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM channel 1): `SIZE`, `GAP`, `DENSITY`, `CLS`, `BITMAP` and `PRINT`. The image is sent as raw 1-bit data, 12 bytes per row for 320 rows, where a 0 bit prints black. The protocol is documented by the community project merlinschumacher/nelko-p21-print and is not official.
+1. **Install the latest version on the host.** Then run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk.
+2. **HTTPS.** Caddy in front of the app with a local certificate authority. The app listens on `127.0.0.1` and `REPAIR_TRACKER_HTTPS=1` makes the session cookie secure-only. Browsers on the network need to trust the certificate.
+3. **Direct label printing (optional).** The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM channel 1): `SIZE`, `GAP`, `DENSITY`, `CLS`, `BITMAP` and `PRINT`. The image is sent as raw 1-bit data, 12 bytes per row for 320 rows, where a 0 bit prints black. The protocol is documented by the community project merlinschumacher/nelko-p21-print and is not official.
    - A small module of our own, roughly 50 lines, would implement this, so the app does not depend on the project's script. A Print label button would send the image, and offer the download if the printer cannot be reached.
    - The printer allows one Bluetooth connection at a time, so the app would open it only for the length of a print. It would be paired with the host once, using the host's Bluetooth tools, and printing is expected to work without root. The service would need `AF_BLUETOOTH` added to its allowed address families.
    - The P21 pairs without a PIN, so only a person in physical range could connect. The host's Bluetooth should not be left discoverable.
