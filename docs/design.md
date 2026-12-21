@@ -23,6 +23,7 @@ A single Flask application serves HTML pages. There is no separate API, no JavaS
 | Backup | Shell script and systemd timer | Backup after each boot to a local folder |
 | Labels | Pillow for the drawing, and a Code 128 encoder written for the project (`barcode.py`) | Makes the label images. Pillow is on Ubuntu 24.04 as `python3-pil`. The encoder is about 60 lines, so there is no barcode dependency |
 | Charts | Server-drawn SVG (`charts.py`) | The Reports page |
+| Printer link | Python's own Bluetooth serial socket (`printer.py`) | Sends labels to the Nelko P21 from the host. Nothing is installed for it beyond Ubuntu's `bluez`, used once to pair the printer |
 
 The rules live in modules without `views` in their name, so they can be tested without a web request. The `views_*.py` files read a form, call the rules and show the result.
 
@@ -44,7 +45,7 @@ The rules live in modules without `views` in their name, so they can be tested w
 - Parts can only be added to or removed from an item until it is sold or scrapped, so the profit recorded for a finished item cannot change afterwards. A part added by mistake is removed, which returns it to stock and writes a "returned" movement at the cost it was used at. The component's average cost does not change.
 - The repair log (`notes`) is never edited or deleted. Entries have a kind: a person's note, an automatic status entry, an automatic parts entry, or a document entry that links to a library document and page.
 - The database enforces the main rules itself with CHECK constraints: a sold item must have a sale price and date, statuses and reasons must be from the allowed lists, and money and quantities cannot be negative.
-- Schema changes are numbered SQL files in `repair_tracker/migrations/` (0001 to 0009). Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over.
+- Schema changes are numbered SQL files in `repair_tracker/migrations/` (0001 to 0010). Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over.
 - Documents are stored once and identified by checksum, so the same PDF uploaded twice is one library entry. `document_links` connects a document to an item or a component, with an optional page number and a short note. A link points at one or the other, never both, and the same document, target and page cannot be linked twice.
 
 ### Item status flow
@@ -118,6 +119,23 @@ The component page uses the same layout as the item page (`.item-layout`). A Com
 - The label is drawn one way only, flat as it reads. The Label box on the item and stock pages holds its heading and the picture, with no links and no explanatory text. The picture is served at `/labels/item/<id>.png` and `/labels/component/<id>.png`, and adding `?download=1` makes it a download named for the Item ID or code. An earlier version could also turn the label a quarter turn either way, which was dropped because the label is a plain rectangle that reads the same either way up.
 - The scanner types the characters as if from a US keyboard. Digits and the hyphen come out right on any keyboard layout. Other symbols can come out wrong, which is why only digits and the `C-` code are encoded, and part numbers are not.
 - The Add and Edit forms for items and components start with a hidden, disabled submit button. Pressing Enter in a field presses the form's first submit button, so with that one disabled Enter does nothing, and only the Save button saves. This needs no JavaScript.
+
+### Label printing
+
+![Label printing](images/print-sequence.png)
+
+The Print label button under a label sends it to the Nelko P21 from the host (`printer.py`, `views_labels.py`). A browser cannot do this, because the P21 is a Bluetooth Classic serial device, so the host does it.
+
+- **When the button shows.** Only when the host's Python can open Bluetooth serial sockets (it can on Linux, and cannot on a Mac) and a printer address has been saved on the Config page. Otherwise the Label box holds only the picture, as before.
+- **The job.** Over a serial connection to channel 1 of the printer's address, the app asks whether the printer is ready, sends one job and closes the connection. The job is a few text lines (`SIZE 14 mm,40 mm`, `GAP 5 mm,0 mm`, `DIRECTION 1,1`, `DENSITY n`, `CLS`, `BITMAP ...`, `PRINT 1`) with the picture in the middle. The commands come from the community project merlinschumacher/nelko-p21-print, which is unofficial. The code here is our own, written from its description.
+- **The picture.** The print head is 96 dots wide and the label 320 long, so the picture is 96 wide and 320 high, 12 bytes a row, with a 0 bit printing black. The label the app draws is 320 wide and 96 high, so it is turned a quarter turn first. Which way up the text comes out does not matter on a plain rectangular label, and the barcode reads either way. Tests check where individual dots land, and that turning the result back gives exactly the label.
+- **Ready check.** The status byte the printer returns is turned into a plain message: lid open, no labels, out of labels, too hot, busy, paused, and so on. Nothing is sent unless it is ready or only low on battery. If the printer does not answer the question at all, the label is sent anyway, because a printer that cannot be reached would already have failed to connect.
+- **One at a time.** The printer takes one Bluetooth connection at a time, and the app has two workers, so a file lock (`printer.lock` in the data folder) makes prints go one after the other. A second print waits up to 10 seconds, then says the printer is busy. The lock is given up whatever happens. The Nelko app on a phone also counts as a connection, and the error message says so.
+- **Errors.** Each way of not reaching the printer (no answer in time, refused, not allowed, no Bluetooth) gets its own sentence, and a connection that drops part way is reported. A failed print is not logged and changes nothing. Waits are bounded (10 seconds to connect, 4 for an answer), well inside gunicorn's 60 second limit.
+- **Settings.** The address and the print darkness (1 to 15, default 10) are kept in the `settings` table (migration 0010), so a backup holds them. The address is checked against the form `AA:BB:CC:DD:EE:FF` before it is ever used, so it cannot be anything else. Darkness matters because the barcode's bars are only 2 dots wide, and a print that is too dark makes them run together. The Config page has a Check the printer button that asks for the status and battery and prints nothing.
+- **Sandbox.** The service's allowed address families gain `AF_BLUETOOTH`, and nothing else. Opening an RFCOMM socket needs no root and no device file, so `PrivateDevices` and the empty capability set stay as they are. The installer adds Ubuntu's `bluez` package, which provides `bluetoothctl` for pairing the printer once.
+- **Logging.** Each label sent is recorded in the activity log with who sent it and which label. Saving or removing the printer is logged too.
+- **Testing without a printer.** `tests/test_printer.py` runs the real code against `FakePrinter`, a thread at the other end of a connected pair of sockets. It answers the way the printer is documented to and keeps every byte it is sent, so a test checks exactly what would go over the air, including a printer that is not ready, one that does not answer, one that answers in pieces, and one that hangs up. The real Bluetooth socket is checked only for the arguments it is made with. **The real printer has not been tried yet.**
 
 ### Search
 
@@ -220,6 +238,7 @@ After signing in the app opens the Items list. A visitor sent to sign in from a 
 | Password guessing | Salted scrypt hashes, an account locks for 15 minutes after 5 failed logins, an unknown username gets the same message and timing as a wrong password, 8-hour session |
 | Forged requests | CSRF token on every POST, checked for all routes by one test, and a session cookie marked HttpOnly and SameSite=Lax |
 | Someone sees the logo without signing in | Intended, and said on the Config page. It is the only public page, serves only a re-encoded PNG that cannot run as a page, and a test checks that no other page is open |
+| Someone in range of the printer | The P21 pairs without a PIN, so anyone close enough could connect to it, and the app can only send it labels. The host's Bluetooth should not be left discoverable once the printer is paired. The printer address is validated, and only the signed-in pages that print labels use it |
 | A page left without a login check | Each page file checks for a login in one place, and a test visits every route to confirm it |
 | Malicious upload | Allow only JPEG, PNG, WebP and PDF, check the file header, size limits, store outside the web root under a hash name, serve only to signed-in users with a safe content type and `nosniff` |
 | SQL injection | Parameterised queries only. Sort keys come from a fixed list |
@@ -274,6 +293,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - Page tests for the layout (every panel present once, every tag closed), the new-tab links, the stage bar having nothing to click, the forms ignoring Enter and insisting on their required details, the scan lookup, and every report and download.
 - Host status tests that build sample `/proc`, `/sys` and `/run` folders, check every level boundary and that nothing is written, and check the page, the banner and the command.
 - Label tests that check every bar of a drawn label against the encoding.
+- Printer tests against a pretend printer (see Label printing), and tests that the Print label button, the Config panel and the settings behave.
 - Shell script tests that run `install.sh`, `backup.sh` and `restore.sh` with fake `runuser`, `systemctl` and similar commands and check what they did and in what order.
 - `scripts/load_test_data.py` fills a database with made-up data (36 items, 15 parts and 4 documents over 18 months) for trying the app on a development machine. A test runs it and then loads every page.
 - GitHub Actions runs everything on every pull request, with lint, `bandit`, `pip-audit`, `shellcheck` and a secret scan.
@@ -294,6 +314,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `search.py`, `export.py` | Full-text search and code lookup, and the CSV downloads |
 | `reports.py`, `charts.py` | The Reports figures, and the SVG bar charts |
 | `barcode.py`, `labels.py` | The Code 128 encoder, and drawing the label images |
+| `printer.py`, `settings.py` | Printing a label over Bluetooth with no web code, and the settings kept in the database (the printer's address and darkness) |
 | `backup.py` | Backups, restores and the status file, run on its own with `python3 -m repair_tracker.backup` |
 | `branding.py`, `about.py`, `views_config.py` | The sign-in logo (rules and the pages for it), and the licence and version facts on the Config page |
 | `cli.py` | `create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status` commands |
@@ -308,6 +329,9 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 | Item | Note |
 |---|---|
+| Printing never tried on the real printer | The protocol is unofficial and the code is tested only against a pretend printer. Pair the printer, use Check the printer, then print one label and look at it. If the barcode bars run together, lower the print darkness |
+| One Bluetooth connection | The printer accepts one link at a time. If the Nelko app on a phone is connected, printing fails with a message saying so |
+| Bluetooth on the host | The NUC's controller is visible to `bluetoothctl`. Confirm it can reach the printer from where the printer sits. Bluetooth reaches about 10 metres, less through walls |
 | Scanner behaviour | The scanner must be in keyboard mode and send Enter. A keyboard-mode scanner types into whichever field has focus, so a scan while a note is being typed would put the code in the note |
 | Backups on the same disk | A failed disk loses the data and the backups together. Copy the backup folder elsewhere now and then, and test restores |
 | Newest version on the host | The installer, units and scripts are tested with fake commands, and an earlier version has been installed on the host. Run the dry run first, follow `install.md`, and test a restore |
@@ -326,13 +350,8 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 Also in `scope.md`, in the order I would do them.
 
-1. **Install the latest version on the host.** Then run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk.
+1. **Install the latest version on the host and try the printer.** Run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk. Then pair the printer with the host, save its address on the Config page, use Check the printer, and print one item label and one part label. Look at the bars of the barcode and scan them. Adjust the print darkness if they run together or are faint.
 2. **HTTPS.** Caddy in front of the app with a local certificate authority. The app listens on `127.0.0.1` and `REPAIR_TRACKER_HTTPS=1` makes the session cookie secure-only. Browsers on the network need to trust the certificate.
-3. **Direct label printing (optional).** The P21 accepts a short sequence of text commands over Bluetooth Classic (RFCOMM channel 1): `SIZE`, `GAP`, `DENSITY`, `CLS`, `BITMAP` and `PRINT`. The image is sent as raw 1-bit data, 12 bytes per row for 320 rows, where a 0 bit prints black. The protocol is documented by the community project merlinschumacher/nelko-p21-print and is not official.
-   - A small module of our own, roughly 50 lines, would implement this, so the app does not depend on the project's script. A Print label button would send the image, and offer the download if the printer cannot be reached.
-   - The printer allows one Bluetooth connection at a time, so the app would open it only for the length of a print. It would be paired with the host once, using the host's Bluetooth tools, and printing is expected to work without root. The service would need `AF_BLUETOOTH` added to its allowed address families.
-   - The P21 pairs without a PIN, so only a person in physical range could connect. The host's Bluetooth should not be left discoverable.
-   - The rest of the app works without it, and the image download stays as the fallback.
 
 Proposed, not agreed:
 

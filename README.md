@@ -14,7 +14,7 @@ The design favours clear, readable code over cleverness.
 - **Repair log.** Notes and photos for each repair, searchable by make, model, fault or component, so a past fix is easy to find.
 - **Stock control.** Components with part number, description, package, location, quantity and reorder level. Using a part on a repair deducts it from stock. A low-stock list shows what to reorder.
 - **PDF library.** Schematics and datasheets are uploaded once, tagged and viewed in the browser. Repairs and components link to a document, with an optional page number.
-- **Labels and scanning.** Labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, with the Item ID or part number in large type and a Code 128 barcode beneath. Download the image and print it from the Nelko app. A USB barcode scanner types the code into the search box, which opens the item or part.
+- **Labels and scanning.** Labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, with the Item ID or part number in large type and a Code 128 barcode beneath. A Print label button sends the label straight to the printer over Bluetooth from the host, or you can save the picture and print it from the Nelko app. A USB barcode scanner types the code into the search box, which opens the item or part.
 - **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Lists sort by clicking a column heading. Items, components and stock history can be downloaded as CSV.
 - **Branding and about.** A Config page lets you add a logo to the sign-in page, and shows the licence and copyright.
 - **Host status.** A page, a warning banner and a command show disk space, memory, temperature, updates and backup state for the host.
@@ -46,9 +46,8 @@ The app is for use on a home network only and is not meant to be exposed to the 
 
 ## What is next
 
-1. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk.
+1. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk. Pair the printer and print a test label.
 2. HTTPS with Caddy and a local certificate authority.
-3. Print straight from the host to the P21 over Bluetooth (optional).
 
 Smaller ideas that are not agreed yet, such as filters on the Items list and a list of every status change, are in [scope.md](docs/scope.md#what-is-next).
 

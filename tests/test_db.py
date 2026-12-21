@@ -4,6 +4,9 @@ import pytest
 
 from repair_tracker import create_app, db
 
+# Every migration file, so adding one does not mean editing the tests that count them.
+ALL_VERSIONS = sorted(p.name[:4] for p in db.MIGRATIONS_DIR.glob("*.sql"))
+
 
 def test_migrations_apply_once(app):
     # create_app already ran them, so a second run has nothing to do.
@@ -12,9 +15,7 @@ def test_migrations_apply_once(app):
 
 def test_migration_is_recorded(db):
     versions = [r["version"] for r in db.execute("SELECT version FROM schema_migrations")]
-    assert versions == [
-        "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009",
-    ]  # fmt: skip
+    assert versions == ALL_VERSIONS
 
 
 def test_database_uses_wal_mode(db):
@@ -291,7 +292,7 @@ def test_several_processes_starting_at_once_do_not_clash_over_migrations(tmp_pat
     applied = sorted(out.strip() for out, _ in results)
     # One process did all the work. The other three found nothing left to do.
     assert applied.count("") == 3
-    assert applied[-1] == "0001,0002,0003,0004,0005,0006,0007,0008,0009"
+    assert applied[-1] == ",".join(ALL_VERSIONS)
 
 
 def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
@@ -316,5 +317,5 @@ def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
     _, error = worker.communicate(timeout=60)
     assert worker.returncode == 0, error
     conn = db.connect(path)
-    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 9
+    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == len(ALL_VERSIONS)
     conn.close()

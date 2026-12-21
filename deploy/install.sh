@@ -154,7 +154,7 @@ step_packages() {
   # python3-pkg-resources is listed because gunicorn 20.1 imports it, and a bare Python no
   # longer includes it.
   run apt-get install -y python3 python3-flask python3-pil gunicorn \
-    python3-pkg-resources util-linux ufw unattended-upgrades
+    python3-pkg-resources util-linux ufw unattended-upgrades bluez
 }
 
 step_user_and_folders() {
