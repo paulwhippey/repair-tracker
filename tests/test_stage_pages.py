@@ -163,15 +163,18 @@ def test_the_current_status_is_the_one_selected(signed_in):
 # --- hold and resume ------------------------------------------------------------------
 
 
-def test_waiting_for_parts_turns_the_diagnosing_stage_amber_and_offers_only_a_way_back(signed_in):
+def test_waiting_for_parts_turns_the_diagnosing_stage_amber_and_offers_a_way_back_or_scrap(
+    signed_in,
+):
     item = add_item(signed_in)
     press(signed_in, item, "diagnosing")
     press(signed_in, item, "waiting_for_parts")
     html = page(signed_in, item)
     assert stage_classes(html) == ["done", "hold", "todo", "todo", "todo"]
     assert "Waiting for parts" in bar_of(html)
-    assert status_choices(html, item) == ["diagnosing"]  # the only way on is back to diagnosing
-    assert "Scrapped is final" not in html  # the flow does not allow scrapping from a hold
+    # Back to diagnosing, or give up on it. It cannot jump ahead to repaired.
+    assert status_choices(html, item) == ["diagnosing", "scrapped"]
+    assert "Scrapped is final" in html
 
 
 def test_resuming_returns_the_item_to_diagnosing_and_keeps_its_first_date(signed_in, app):

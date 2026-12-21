@@ -350,5 +350,7 @@ def test_the_consistency_checks_pass_after_a_delete(app, db, uid):
 
 
 def test_the_web_app_has_no_way_to_delete_an_item(app):
-    rules = [r for r in app.url_map.iter_rules() if "delete" in r.rule or "delete" in r.endpoint]
+    rules = [
+        r for r in app.url_map.iter_rules() if r.rule.startswith("/items") and "delete" in r.rule
+    ]
     assert rules == []

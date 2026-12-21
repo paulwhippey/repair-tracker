@@ -41,23 +41,24 @@ The rules live in modules without `views` in their name, so they can be tested w
 - Unit costs are held to whole pence. A part that costs under a penny is held as 0p or 1p, which is a known limit.
 - Each item has an Item ID, held in `item_ref`, in the form YYYYMMDDSSSS: the date acquired, then a 4 digit number that counts up through that day and starts again at 0001 the next day. It is the number marked on the physical item. When it is left blank the app takes the next free number for the date, inside the write lock, so two people adding items at once cannot get the same one. A number from an old spreadsheet can be typed in. It must be 12 digits with a real date at the front, and it must be unique, which the database enforces with a unique index and two triggers (SQLite cannot add NOT NULL to an existing column). The column is called `item_ref` because other tables use `item_id` for the link to an item's row number. The `R-0001` code is the app's own short code. The `name` column is set to the make and model, or to the Item ID if both are empty, so existing links and logs keep working.
 - Each item has a serial number and a free text `seal_details` field describing the repair seal. Both can be edited at any time, including after the sale. The activity log records which fields an edit changed and who made it, though not the old text.
-- The item form requires a make, model and serial number, and the component form requires a part number, description, package and location. The server checks this, and the fields are also marked `required` for the browser. Records made before this rule can have blanks, and the lists and reports handle them.
+- `items.no_serial` (migration 0011, 0 or 1, enforced by a CHECK) records that an item has no serial number. The form has a checkbox for it, and the serial input is not marked `required` in the browser, because the tick can stand in for it. The server accepts a serial number or the tick, and a tick clears any serial typed. The CSV export is unchanged.
+- The item form requires a make, model and a serial number or the no-serial tick, and the component form requires a part number, description, package and location. The server checks this, and the fields are also marked `required` for the browser. Records made before this rule can have blanks, and the lists and reports handle them.
 - The status is changed from a drop-down that shows the current status and offers only the moves the flow allows. The sale price and date fields appear when Sold is one of the choices.
 - Parts can only be added to or removed from an item until it is sold or scrapped, so the profit recorded for a finished item cannot change afterwards. A part added by mistake is removed, which returns it to stock and writes a "returned" movement at the cost it was used at. The component's average cost does not change.
 - The repair log (`notes`) is never edited or deleted. Entries have a kind: a person's note, an automatic status entry, an automatic parts entry, or a document entry that links to a library document and page.
 - The database enforces the main rules itself with CHECK constraints: a sold item must have a sale price and date, statuses and reasons must be from the allowed lists, and money and quantities cannot be negative.
-- Schema changes are numbered SQL files in `repair_tracker/migrations/` (0001 to 0010). Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over.
+- Schema changes are numbered SQL files in `repair_tracker/migrations/` (0001 to 0011). Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over.
 - Documents are stored once and identified by checksum, so the same PDF uploaded twice is one library entry. `document_links` connects a document to an item or a component, with an optional page number and a short note. A link points at one or the other, never both, and the same document, target and page cannot be linked twice.
 
 ### Item status flow
 
 ![Item status](images/item-status.png)
 
-Waiting for parts goes only to and from Diagnosing. Scrapped can be reached only from Diagnosing. Sold and Scrapped are final.
+Waiting for parts goes to Diagnosing or to Scrapped. Scrapped can be reached from Diagnosing or Waiting for parts. Sold and Scrapped are final.
 
 ### Status history
 
-`status_changes` holds the item, the status it came from (empty for the first row), the status it went to, the user (empty for a row worked out after the fact) and the time. A row is written in the same transaction as every status change and when an item is created. The database refuses an unknown status or a move to the same status. It gives the date each stage was entered, the days in the current stage, and the repaired date for the reports.
+`status_changes` holds the item, the status it came from (empty for the first row), the status it went to, the user (empty for a row worked out after the fact) and the time. A row is written in the same transaction as every status change and when an item is created. The database refuses an unknown status or a move to the same status. It gives the date each stage was entered, the days in the current stage, and the repaired date for the reports. The item page also lists every row in a Status history panel, oldest first, between Parts used and the Repair log. A row with no user shows a dash.
 
 Migration 0008 built this for items that already existed. It gave every item a starting row from its creation time, then read the moves back out of the activity log's text (such as `R-0007: diagnosing -> repaired`) in SQL. A line that did not fit, named a missing item, held an unknown status or was not a move was skipped, so one odd line could not stop the upgrade. If an item's history still did not end at its current status, one row was added to get it there.
 
@@ -174,6 +175,7 @@ An arrow on a column heading shows the sort. The sort is in the page address as 
 - The status filter works with the sort, and each keeps the other when changed. The default order is the old one, newest first, so the plain list has plain links.
 - The **Stock list** sorts by Code, Part number, Location, In stock and Average cost (default Part number ascending), and keeps the low-stock filter. The **Document list** sorts by Title, Size and Added (default Title ascending), and keeps the tag filter.
 - Headings carry `aria-sort`, and the arrow is text, not only colour.
+- **Filters and paging on the Items list** (`listing.filter_items`, `listing.paginate`, `PAGE_SIZE = 50`). `make` is an exact match that ignores capitals and accents, taken from a drop-down built from the makes in use. `from` and `to` are dates acquired, both inclusive. Rows are filtered, then sorted, then cut into pages, so a sort covers every item. A page past the end shows the last page. A bad date or page number gets a 400. A From date after the To date shows a message and no rows. All of them live in the page address and are kept when the sort changes.
 
 ### Reports
 
@@ -192,6 +194,12 @@ An arrow on a column heading shows the sort. The sort is in the page address as 
 - Money is plain numbers in pounds with no currency sign, so a spreadsheet can add them up. Times are UTC, as stored. The file starts with a byte order mark so that Excel reads it as UTF-8.
 - A spreadsheet treats a cell starting with `=`, `+`, `-` or `@` as a formula, so text from a field could run when the file is opened. Free text that starts with one of those gets a leading apostrophe. Numbers are left alone.
 
+### Deleting a photo, a document or a component
+`removal.py` holds the rules and `confirm_delete.html` is the one confirmation page. Each has a GET that shows what will go and a POST (with the CSRF token) that does it, in one write transaction.
+- **Photo.** The row goes, and its file and thumbnail go after the commit unless another photo has the same hash. It is recorded in the activity log only, because the repair log is never edited.
+- **Document.** The row, its links and its file go. Repair-log notes keep their text, with the document and page cleared, and each linked item gets a log line.
+- **Component.** Allowed only if no `parts_used` row and no stock movement naming an item exists. Its other movements and its document links go with it.
+- Items are not deletable from the web, and a test checks that no `/items` delete route exists.
 ### Deleting an item
 
 The web app has no way to delete an item, so the repair log and money records stay permanent. `delete-item` (`cli.py`, rules in `deletion.py`) is an administrator's tool for an item made by mistake. It takes the `R-` code or Item ID and the name of the person doing it, shows what will go, and asks for the Item ID to be typed.
@@ -214,7 +222,8 @@ The web app has no way to delete an item, so the repair log and money records st
 - **Levels.** Each line is OK, info, warning or problem, and the page says which in words, not only colour. Disk uses the percentage `df` shows (used divided by used plus available, so reserved blocks do not count), warning at 85% and problem at 95%, set by `HOST_DISK_WARN_PERCENT` and `HOST_DISK_ERROR_PERCENT`. Memory warns at 10% available and fails at 5%. Temperature takes the hottest sensor, warning at 80 °C and problem at 95 °C. A restart-needed file is a warning. Load and updates waiting are shown but never warn, because a busy minute is normal and security updates install by themselves.
 - **Where the backups are.** The web app does not know the backup folder, which is set in `backup.conf` and read only by the root scripts. The backup tool now records it as `dest` in `backup-status.json`, and a restore keeps the one already recorded. The Host page reads it from there. Until the first backup it says the folder is not known. If the backups and the data are on the same disk (checked by comparing the disks' device numbers), it shows one disk line and says the backups would go with the disk.
 - **The banner.** It is worked out on every page a signed-in person opens, in "quick" mode, which reads a few small files and asks the disk its size but does not walk the photo and backup folders. A test checks that. A failed or overdue backup already has its own banner, so it is left out of the host one. `REPAIR_TRACKER_HOST_BANNER=0` turns the banner off. The tests turn it off by default, because it reads the real disk, which could be nearly full where they run.
-- **Not included.** Disk health (SMART) needs root, so it is not read. There is no history, because the host is often off and a snapshot is enough.
+- **Disk health.** Reading SMART needs root, so `deploy/smart-check.py` runs as root from a timer (10 minutes after each start, then daily), asks `smartctl -j` about each device and writes `smart-status.json` in the data folder, readable by the app's group. The app only reads that file (`smart.py`, `hoststatus._smart_lines`). The collector is a short standard-library Python script with no `jq`. Device names and types are checked against patterns before they reach `smartctl`, a non-zero exit from `smartctl` is normal and is ignored, and the file is written to a temporary name and renamed. The file is treated as untrusted: anything missing or the wrong type is skipped, text is escaped by the template, and serial numbers are never shown. Levels: the disk saying it is failing, or an NVMe critical warning, is a problem. Reallocated, pending or uncorrectable sectors, NVMe wear of 90% or more, spare below its threshold and media errors are warnings. A check 30 or more days old is a warning. A host with no file says "Not checked yet", and one without `smartctl` or disks (such as a virtual machine) says so, neither as a problem.
+- **Not included.** There is no history of any figure, because the host is often off and a snapshot is enough.
 
 ### The Config page and the sign-in logo
 
@@ -238,7 +247,7 @@ The Config page (`/config`, `views_config.py`) is reached from a Config link in 
 - **Believing the proxy.** With `REPAIR_TRACKER_HTTPS=1` the app trusts Caddy's `X-Forwarded-Proto` header, and only that one: not the host name and not the address. It is the only way the app can tell whether a request was secure, since Caddy talks to it over plain HTTP. This is safe only because nothing else can reach the app, which is why the installer changes the bind address in the same step. With the setting off, the header is ignored.
 - **Cookie and HSTS.** The session cookie is marked `Secure` (and stays `HttpOnly` and `SameSite=Lax`). A `Strict-Transport-Security: max-age=604800` header (a week, `REPAIR_TRACKER_HSTS_SECONDS`) is sent on every response that arrived over HTTPS, and never over plain HTTP. There is no `includeSubDomains` and no `preload`. The week is short so a mistake with the certificate is not locked in. A browser ignores the header when it was shown a certificate warning, so clicking past the warning before trusting the authority does no harm. Raise the time once it works everywhere.
 - **The installer.** `--https NAME` accepts only a plain lower case host name, checked before anything runs. It installs `caddy`, keeps a Caddyfile that was there as `Caddyfile.pre-repair-tracker`, writes ours from the template, checks it with `caddy validate` (putting the old one back and stopping if it fails), enables and restarts Caddy, waits for the certificate, copies it for the app, and checks that `https://NAME` answers. It changes `REPAIR_TRACKER_BIND` and `REPAIR_TRACKER_HTTPS` in an existing settings file in place (`set_env`), leaving every other line and the file's owner and mode alone. The firewall step opens 443 and 80 and removes the app port's old rule. Without `--https` nothing changes.
-- **Trying it for real.** The template was run through a real Caddy (2.11 on a Mac) with the app behind it. The certificate chained to Caddy's root and named `ronalson.local`, the secure cookie and HSTS header were sent, plain HTTP was redirected, and the downloaded certificate was identical to Caddy's root. Ubuntu 24.04 has Caddy 2.6.2, whose Caddyfile accepts everything the template uses (`skip_install_trust`, `tls internal`, `reverse_proxy`). The installer itself has been tested only with fake commands, as before.
+- **Trying it for real.** The template was run through a real Caddy (2.11 on a Mac) with the app behind it. The certificate chained to Caddy's root and named `ronalson.local`, the secure cookie and HSTS header were sent, plain HTTP was redirected, and the downloaded certificate was identical to Caddy's root. Ubuntu 24.04 has Caddy 2.6.2, whose Caddyfile accepts everything the template uses (`skip_install_trust`, `tls internal`, `reverse_proxy`). The installer was then run on the NUC with `--https ronalson.local` and it worked, with Firefox trusting the certificate.
 - **Not covered.** The Caddy service and its certificate authority are in `/var/lib/caddy`, which the backups do not hold. A rebuilt host makes a new authority, and each computer has to trust it again.
 
 ### Signing in
@@ -281,6 +290,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - The app runs as `repairtracker`, a system user with no password, shell or home folder, under gunicorn with 2 workers. systemd restarts it if it fails, and stops trying after 5 failures in 5 minutes. The unit applies `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, kernel and control group protection, `RestrictAddressFamilies` limited to ordinary and local sockets, no capabilities and `UMask=0027`. A system call filter was left out, because it is the kind of setting that can break a program in ways that are hard to see until it is tried on the real host.
 - gunicorn is started with `--preload`, so the app, and therefore any database migration, runs once before the workers are created. A file lock in `db.migrate` also makes sure that two processes starting at the same time cannot both run a migration.
 - The installer is `deploy/install.sh`. It can be run again to upgrade. It never overwrites settings, copies the database before an upgrade (the last three copies are kept), and has a `--dry-run` mode that prints every command and changes nothing. The safety copy runs from the freshly installed code, because the folder the install was started from may be in a home folder the app's user cannot enter. The firewall and SSH steps need explicit addresses, so it never guesses. Before the firewall is switched on it checks every open SSH session, and refuses if any of them would be cut off. The SSH rule is added before the firewall is enabled. Turning off SSH passwords is offered only when the login has a key to fall back on, and is checked with `sshd -t` and undone if that fails.
+- `deploy/uninstall.sh` (installed as `repair-tracker-uninstall`) reverses the installer. It stops and disables the units, removes them, the program, the commands and `/etc/repair-tracker`, and restores the Caddyfile kept as `.pre-repair-tracker` (or removes its own and stops Caddy). It keeps the data and backups unless `--delete-data` or `--delete-backups` is given, and then asks for a typed phrase unless `--yes` is also given. A folder is deleted only if its path is absolute, has no `..` and is named `repair-tracker`. A command link is removed only if it points into the program folder. The firewall rules (`--lan`) and the SSH settings (`--restore-ssh`) are changed only on request, because the second makes the host less safe. It never removes packages, and it removes the `repairtracker` user only when the data is deleted. The script is read through to the end before its own folder is removed.
 - The firewall is `ufw`: deny incoming, allow outgoing, SSH from one address, and the home network allowed to reach either the app port (plain HTTP) or ports 443 and 80 (with `--https`).
 - The host is powered on and off often. SQLite WAL mode and a clean service shutdown protect the data. A UPS is the only complete protection against sudden power loss.
 
@@ -290,6 +300,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 - A systemd timer runs the backup 5 minutes after every start (`OnBootSec`) and then daily while the host stays on (`OnUnitActiveSec`). A monotonic timer is used because a calendar timer with `Persistent=true` would also fire at boot after a missed run and could make two backups close together. A backup made less than 6 hours ago is skipped.
 - The work is split so that as much as possible is tested Python. `deploy/backup.sh` and `deploy/restore.sh` run as root and only make the backup folder (`/var/backups/repair-tracker`, mode 0750, owned by the app's user) and stop and start the app for a restore. Everything that touches data is `repair_tracker/backup.py`. `BACKUP_DIR` in `backup.conf` can point at another disk.
+- **Second copy.** If `BACKUP_COPY_DIR` is set, `backup.sh` runs the same tool again into that folder with `--no-status`, so only the first run writes the status file, then records a failure itself if the second run fails. The folder must exist (it is never created), must be a mount point unless `BACKUP_COPY_ANY_FOLDER=1`, and must not be the first folder. It keeps its own generations, gets `--force` if given, and is skipped if the first backup failed. A restore from it uses `--source-dir`.
 - The copying runs as the app's own user, not as root. A root process that opened the SQLite database could leave root-owned `-wal` and `-shm` files in the data folder, which would stop the app opening its own database. The backup folder is handed to the app user before each run and each restore, because on a rebuilt host the app user may have a different number.
 - The database is copied with SQLite's backup function, which is safe while the app is running, then switched out of WAL mode so the copy is a single file, and checked with `PRAGMA integrity_check`.
 - Photos and PDFs are stored once under `blobs/`, named by their hash, and are copied only if missing or the wrong size. Each backup is a folder under `generations/` holding the database copy and a `manifest.json` listing every file with its checksum. The newest 10 are kept. Photos and documents are never deleted by pruning, since later backups may still use them.
@@ -307,6 +318,9 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - A migration test that upgrades a database that already holds data, including the status history rebuilt from the activity log.
 - Login, CSRF and upload tests, including rejected file types. A test walks every route to check that each needs a login and each POST needs a CSRF token.
 - Page tests for HTTPS (the secure cookie, believing only the proxy's scheme, HSTS on every response and only over HTTPS, and the certificate download), installer tests for `--https` (the plan, the firewall, host name checks, the template, `set_env`) and a real `caddy validate` where Caddy is installed.
+- Tests for the Items filters and paging, the Scan page, the status history panel, the no-serial option, the new transition, and the three deletions with each rule that blocks or keeps something.
+- Tests for disk health: every level boundary, bad and missing fields, the Host page and banner, the model name being escaped, the collector run for real against a fake `smartctl` (including bad device names, a missing `smartctl` and the permissions of the file) and the unit files.
+- Uninstall tests that run the script for real against a pretend host: what it keeps and removes, the folder-name guard, links that are not its own, both Caddyfile cases, the firewall and SSH options, running it twice, and the typed phrase on a pseudo terminal.
 - Page tests for the layout (every panel present once, every tag closed), the new-tab links, the stage bar having nothing to click, the forms ignoring Enter and insisting on their required details, the scan lookup, and every report and download.
 - Host status tests that build sample `/proc`, `/sys` and `/run` folders, check every level boundary and that nothing is written, and check the page, the banner and the command.
 - Label tests that check every bar of a drawn label against the encoding.
@@ -337,9 +351,11 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `cli.py` | `create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status` commands |
 | `hoststatus.py`, `views_host.py` | The host snapshot (disk, memory, load, temperature, updates, backups), and the Host page |
 | `deletion.py` | Deleting an item and what hangs off it, for the `delete-item` command only |
+| `removal.py` | The rules for deleting a photo, a document or a component from the web |
+| `smart.py` | What each disk's SMART answer means, and reading the collector's file |
 | `views_items.py`, `views_stock.py`, `views_documents.py`, `views_search.py`, `views_labels.py`, `views_reports.py` | Web pages. They read the form, call the rules and show the result |
 | `wsgi.py` | The entry point gunicorn uses |
-| `deploy/` | The installer, backup and restore scripts, systemd units, the Caddyfile template and example settings |
+| `deploy/` | The installer, uninstaller, backup and restore scripts, the disk health collector, systemd units, the Caddyfile template and example settings |
 | `scripts/` | Development helpers, such as `load_test_data.py`. Not installed on the host |
 
 ## 10. Risks and open items
@@ -350,8 +366,8 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | One Bluetooth connection | The printer accepts one link at a time. If the Nelko app on a phone is connected, printing fails with a message saying so |
 | Bluetooth on the host | The NUC's controller is visible to `bluetoothctl`. Confirm it can reach the printer from where the printer sits. Bluetooth reaches about 10 metres, less through walls |
 | Scanner behaviour | The scanner must be in keyboard mode and send Enter. A keyboard-mode scanner types into whichever field has focus, so a scan while a note is being typed would put the code in the note |
-| Backups on the same disk | A failed disk loses the data and the backups together. Copy the backup folder elsewhere now and then, and test restores |
-| Newest version on the host | The installer, units and scripts are tested with fake commands, and an earlier version has been installed on the host. Run the dry run first, follow `install.md`, and test a restore |
+| Backups on the same disk | A failed disk loses the data and the backups together. Set `BACKUP_COPY_DIR` to a mounted USB disk so each backup is copied there too, and test restores. The second copy is not tested on the host yet |
+| Backups not yet proven | The installer and HTTPS have been run on the host and work. A backup has still to be made there, a restore tried, and the backup folder copied off the host's disk |
 | Plain HTTP until `--https` is used | Without it the sign-in travels unencrypted across the home network |
 | Trusting the local authority | Each computer must trust Caddy's root certificate once, and Firefox needs it imported in its own settings. Until then the browser warns. A rebuilt host makes a new authority |
 | Name resolution | The certificate is for `ronalson.local` only, so opening the app by its IP address warns. Bonjour finds `.local` names on a Mac |
@@ -359,26 +375,15 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | Pillow version | The tests ran on Pillow 13 on a Mac. Ubuntu's `python3-pil` is 10.2. The code uses only features present in 10.1 and later, but run the tests on the host to confirm |
 | HEIC photos | Photos in HEIC format are refused |
 | PDF viewing in browsers | Check the built-in viewer on desktop Chrome, Firefox and Safari, including opening at a page |
-| No deletion of photos or documents | A mistaken upload stays. Deleting needs a check that nothing else uses the file |
-| Waiting for parts to scrapped | The status flow does not allow it. An item given up on while waiting cannot be scrapped |
-| Items with no serial number | The form insists on a serial number. There is no way to say an item has none |
+| Scan page focus | Without JavaScript the field is focused on load and after a failed scan, not whenever focus is lost |
+| Disk health not tried on the host | The collector has been run against a fake `smartctl` only. Check it on the NUC, and note that a virtual disk may give no figures |
+| Uninstall not tried on the host | It has been run against a pretend host only. Try it with `--dry-run` first |
 | Older records with blanks | Items without a serial number or parts without a location from before the rule cannot be re-saved until filled in |
 
 ## 11. What is next
 
 Also in `scope.md`, in the order I would do them.
 
-1. **Install the latest version on the host.** Run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk.
-2. **Turn on HTTPS on the host.** Run the installer with `--https ronalson.local`, then trust the certificate in Firefox on each laptop and the workshop iMac (the Config page has the file and the steps).
+1. **Make sure the backups are safe.** On the host run `check-history`, make a backup, test a restore, and copy the backup folder off the host's disk.
 
-Proposed, not agreed:
-
-- Filter the Items list by make and by date range, and show 50 items at a time with sorting applied before paging.
-- A list of every status change on the item page.
-- Allow Waiting for parts to Scrapped, which is a small change to the flow.
-- A Scan page with an always-focused field, if scans land in the wrong field.
-- Delete a document, a component or a single photo, from the web app.
-- Copy backups to a second place automatically.
-- Block Enter on the receive-stock and stock-check forms.
-- A way to mark an item as having no serial number.
-- An uninstall script.
+Nothing is proposed at the moment.

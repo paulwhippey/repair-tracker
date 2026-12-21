@@ -24,6 +24,7 @@ from . import (
     items,
     listing,
     profit,
+    removal,
     sorting,
     stages,
     status,
@@ -58,6 +59,7 @@ def _form_from_item(item) -> dict:
         "make": item["make"],
         "model": item["model"],
         "serial_number": item["serial_number"],
+        "no_serial": "1" if item["no_serial"] else "",
         "fault": item["fault"],
         "seal_details": item["seal_details"],
         "purchase": pence_to_input(item["purchase_pence"]),
@@ -85,22 +87,60 @@ def list_items():
         column, direction = sorting.parse(request.args, listing.ITEM_COLUMNS, *listing.ITEM_DEFAULT)
     except sorting.SortError as problem:
         abort(400, str(problem))
+    make = request.args.get("make", "").strip() or None
+    date_from = _date_arg("from")
+    date_to = _date_arg("to")
+    page_text = request.args.get("page", "1")
+    if not page_text.isdigit() or int(page_text) < 1:
+        abort(400, "The page must be a whole number from 1.")
+    db = get_db()
+    backwards = bool(date_from and date_to and date_from > date_to)
+    found = [] if backwards else listing.item_rows(db, status_filter)
+    found = listing.filter_items(found, make, date_from, date_to)
+    found = sorting.sort_rows(found, column, direction)
+    shown, page, pages = listing.paginate(found, int(page_text))
+    # What a click on a heading, a status or a page number must carry along.
+    filters = {k: v for k, v in (("make", make), ("from", date_from), ("to", date_to)) if v}
+    sort = {"sort": column.key, "dir": direction} if "sort" in request.args else {}
     heads = sorting.headings(
         listing.ITEM_COLUMNS,
         column.key,
         direction,
         lambda **args: url_for("items.list_items", **args),
-        {"status": status_filter} if status_filter else {},
+        {**({"status": status_filter} if status_filter else {}), **filters},
     )
     return render_template(
         "items/list.html",
-        rows=listing.sorted_items(get_db(), status_filter, column, direction),
+        rows=shown,
+        total=len(found),
+        first=(page - 1) * listing.PAGE_SIZE + 1 if found else 0,
+        last=(page - 1) * listing.PAGE_SIZE + len(shown),
+        page=page,
+        pages=pages,
         status_filter=status_filter,
         statuses=status.STATUSES,
         heads=heads,
-        # The filter links carry the sort with them, but only if one was chosen.
-        keep={"sort": column.key, "dir": direction} if "sort" in request.args else {},
+        makes=listing.makes(db),
+        filters=filters,
+        filtered=bool(filters),
+        backwards=backwards,
+        # The status links carry the sort and the filters with them, but only a sort that
+        # was chosen, so the plain list has plain links.
+        keep={**sort, **filters},
+        # The page links carry everything, including the status.
+        page_args={**sort, **filters, **({"status": status_filter} if status_filter else {})},
     )
+
+
+def _date_arg(name: str) -> str | None:
+    """A date from the address, such as ?from=2026-12-01, or None. Anything else is a 400."""
+    text = request.args.get(name, "").strip()
+    if not text:
+        return None
+    try:
+        return items.parse_date(text)
+    except ValueError:
+        abort(400, f"The {name} date must look like 2026-12-01.")
 
 
 def _new_item_form(form, errors, status_code=200):
@@ -135,9 +175,8 @@ def show_item(item_id: int):
     db = get_db()
     item = _get_item_or_404(item_id)
     zone = ZoneInfo(current_app.config["TIMEZONE"])
-    bar = stages.build(
-        item["status"], history.list_changes(db, item_id), datetime.now(zone).date(), zone
-    )
+    changes = history.list_changes(db, item_id)
+    bar = stages.build(item["status"], changes, datetime.now(zone).date(), zone)
     return render_template(
         "items/detail.html",
         item=item,
@@ -145,6 +184,7 @@ def show_item(item_id: int):
         notes=items.list_notes(db, item_id),
         photos=items.list_photos(db, item_id),
         bar=bar,
+        changes=changes,
         next_statuses=status.allowed_next(item["status"]),
         today=date.today().isoformat(),
         parts=stock.list_parts_used(db, item_id),
@@ -268,6 +308,31 @@ def show_photo(photo_id: int):
     # Even if a file were not really an image, the browser must not run it as a page.
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return response
+
+
+@bp.route("/photos/<int:photo_id>/delete", methods=("GET", "POST"))
+def delete_photo(photo_id: int):
+    photo = removal.get_photo(get_db(), photo_id)
+    if photo is None:
+        abort(404)
+    item_url = url_for("items.show_item", item_id=photo["item_id"])
+    if request.method == "POST":
+        _, file = removal.delete_photo(get_db(), g.user["id"], photo_id)
+        if file is not None:
+            removal.remove_photo_file(current_app.config["UPLOAD_DIR"], *file)
+        flash("Photo deleted.", "success")
+        return redirect(item_url)
+    return render_template(
+        "confirm_delete.html",
+        heading="Delete this photo?",
+        picture=url_for("items.show_photo_thumbnail", photo_id=photo_id),
+        question=f"The photo will be taken off {photo['item_ref']}, and its file deleted.",
+        lines=[],
+        action=url_for("items.delete_photo", photo_id=photo_id),
+        button="Yes, delete the photo",
+        cancel_url=item_url,
+        blocked=None,
+    )
 
 
 @bp.route("/photos/<int:photo_id>/thumb")

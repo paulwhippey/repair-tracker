@@ -1,6 +1,6 @@
 # Repair Tracker: Scope
 
-Status: the app is built and tested. Printed barcode labels have been checked on the P21 and scan correctly, with no clipping. The newest changes (reports, local-disk backups) still need installing on the host. See "What is next".
+Status: the app is built and tested, including everything that was proposed earlier except what is in "Out of scope". Printed barcode labels have been checked on the P21 and scan correctly, with no clipping. The latest version, with HTTPS, is installed and working on the host. Backups and a restore still need proving there. See "What is next".
 
 ## Purpose
 
@@ -14,12 +14,13 @@ Two people, each with their own login. Every change records who made it and when
 
 ### Items and repairs
 
-- **Status flow.** Items move through: acquired, diagnosing, waiting for parts, repaired, listed, sold, scrapped. The status is changed from a drop-down on the item page, which offers only the moves the flow allows. There is no owner field, because the items belong to the user.
+- **Status flow.** Items move through: acquired, diagnosing, waiting for parts, repaired, listed, sold, scrapped. The status is changed from a drop-down on the item page, which offers only the moves the flow allows. An item waiting for parts can go back to diagnosing or be scrapped. There is no owner field, because the items belong to the user.
 - **Item ID.** Each item has an Item ID in the form YYYYMMDDSSSS (the date acquired, then a number that counts up through that day's items). It is the number marked on the item, to check that a buyer has returned the same one. The app suggests the next free number, a number from a spreadsheet can be typed in, and no two items can share one. The `R-0001` code stays as the app's own short code.
-- **Required details.** An item cannot be saved without a make, a model and a serial number. It also records a free text description of the repair seal fitted to it, so a buyer tampering with a sold item can be spotted.
-- **Stage bar.** A display-only bar of arrow-shaped stages across the top of the item page (Acquired, Diagnosing, Repaired, Listed, Sold) shows where the item is. Finished stages are ticked and show the date they were entered, and the current one shows how long the item has been there. Waiting for parts is an amber hold on the Diagnosing stage. A scrapped item shows the bar greyed out with a red Scrapped marker. Nothing on the bar can be clicked. Behind it is a status history table, with a `check-history` command that checks it.
+- **Required details.** An item cannot be saved without a make, a model and either a serial number or a tick in "This item has no serial number". It also records a free text description of the repair seal fitted to it, so a buyer tampering with a sold item can be spotted.
+- **Stage bar.** A display-only bar of arrow-shaped stages across the top of the item page (Acquired, Diagnosing, Repaired, Listed, Sold) shows where the item is. Finished stages are ticked and show the date they were entered, and the current one shows how long the item has been there. Waiting for parts is an amber hold on the Diagnosing stage. A scrapped item shows the bar greyed out with a red Scrapped marker. Nothing on the bar can be clicked. Behind it is a status history table, with a `check-history` command that checks it. A Status history panel on the item page lists every change, oldest first, with who made it and when.
 - **Item page.** The item's details sit in a panel down the left. On the right are Repair seal and Photos, then Documents and Label, then Parts used and the Repair log across the full width. Photos are shown as small thumbnails, made when the photo is uploaded, and link to the full size picture, which opens in a new tab. Links that open a PDF open in a new tab too.
 - **Repair log.** Notes and photos per item. Status changes, parts used and linked documents add entries automatically. Entries are never edited or deleted.
+- **Deleting a photo.** A photo can be deleted from the item page, after a confirmation page. The picture file is kept if another photo uses the same file. The deletion goes in the activity log, not the repair log.
 
 ### Money
 
@@ -33,12 +34,14 @@ Two people, each with their own login. Every change records who made it and when
 - Components with part number, description, package, location, quantity, reorder level and average cost. All of part number, description, package and location are required.
 - Using a part on a repair deducts it from stock and records the cost at that moment. Stock cannot go below zero.
 - A low-stock list shows what to reorder, with a count on the Reports page.
+- A component can be deleted only if it was never used on a repair. Its own stock movements and document links go with it. One that has been used cannot be deleted, so the history of a finished repair stays whole.
 - Every change writes a stock movement, and a `check-stock` command checks that quantities equal their movements.
 
 ### Documents
 
 - Schematics and datasheets (PDF, up to 50 MB) are uploaded once, given a title and tags, and opened in the browser's own PDF viewer.
 - Items and components link to a document, with an optional page number and note. Linking a document to an item adds an entry to its repair log.
+- A document can be deleted, after a confirmation page. Its links and its file go. The repair log keeps the text of any notes that pointed at it, without the link, and each item it was linked to gets a log line saying it was deleted.
 
 ### Labels and scanning
 
@@ -46,12 +49,14 @@ Two people, each with their own login. Every change records who made it and when
 - The app produces the image as it reads (320 x 96 pixels). The Label box on an item or stock page holds its heading and the picture, and a Print label button once a printer is set up. The button sends the label straight to the printer. Without a printer, save the picture and print it from the Nelko app. The picture's own address also offers it as a download if `?download=1` is added.
 - **Label printer.** The Nelko P21 prints over Bluetooth from the host. The printer is paired with the host once, and its address and print darkness are saved in a Label printer panel on the Config page. A Check the printer button reports whether it is ready and its battery, and prints nothing. A printer that is not ready (lid open, no labels, too hot) is explained in plain words. Only one label prints at a time. It cannot be used from a Mac, which has no way to open the connection, and there the button is not shown.
 - A USB barcode scanner types the code into the search box and presses Enter. An Item ID, an `R-` code or a `C-` code opens that record. A code that matches nothing says so. Anything else is an ordinary search.
-- The Add and Edit forms for items and components ignore Enter, so a scan into a serial number field does not save the form.
+- **Scan page** (`/scan`, a Scan link in the header, access key g). One field that is focused when the page opens, and again after a scan that found nothing. A known code opens the record. Anything else shows an error and does not search. It uses no JavaScript, so the field is not re-focused if a click moves it away.
+- The Add and Edit forms for items and components, and the receive-stock and stock-check forms, ignore Enter, so a scan into a field does not save the form.
 
 ### Search, lists and export
 
 - A search box on every page covers Item IDs, makes, models, serial numbers, faults, seal details, repair logs, part numbers, component details and document titles and tags. Words can be part of a word. Results are grouped and highlighted.
 - The Items, Stock and Documents lists sort by clicking a column heading, in both directions, and keep their filters. Until a heading is clicked each list keeps its usual order.
+- The Items list can be filtered by status, by make (from a drop-down of the makes in use, ignoring capitals and accents) and by a range of dates acquired. It shows 50 items at a time with Previous and Next links. Filtering and sorting happen before paging, so a sort covers every item and not just the page shown.
 - CSV export of items, components and stock movements, for spreadsheets.
 
 ### Config and branding
@@ -64,16 +69,18 @@ Two people, each with their own login. Every change records who made it and when
 
 ### Administration
 
-- **Host status.** A Host page (`/host`, linked from the Reports page) shows how the host is doing: the disk holding the data and the one holding the backups, memory and swap, load, temperature, uptime, whether a restart is needed, updates waiting, the last backup and how many are kept, and the size of the database, photos and backups. Each line has a status in words (OK, Warning or Problem). Disk space warns at 85% full and shows a problem at 95%. Memory warns at 10% available and shows a problem at 5%. Temperature warns at 80 °C and shows a problem at 95 °C. If the backups are on the same disk as the data, it says so.
+- **Host status.** A Host page (`/host`, linked from the Reports page) shows how the host is doing: the disk holding the data and the one holding the backups, memory and swap, load, temperature, uptime, whether a restart is needed, updates waiting, the last backup and how many are kept, and the size of the database, photos and backups. Each line has a status in words (OK, Warning or Problem). Disk space warns at 85% full and shows a problem at 95%. Memory warns at 10% available and shows a problem at 5%. Temperature warns at 80 °C and shows a problem at 95 °C. If the backups are on the same disk as the data, it says so. A Disk health section shows what each disk says about itself (SMART). A disk that says it is failing is a problem, and replaced, unreadable or waiting sectors, a worn-out or low-spare NVMe disk and media errors are warnings. A check more than 30 days old is a warning. The figures come from a small root timer that writes a file, because reading them needs root. Serial numbers are not shown.
 - **Warning banner.** When the disk or memory is short, the host is hot, or a restart is needed, a banner at the top of every page says so, with a link to the Host page. A failed or overdue backup keeps its own banner. The host banner can be turned off with `REPAIR_TRACKER_HOST_BANNER=0`.
 - `repair-tracker-admin host-status` prints the same figures in a terminal, and `--check` exits with an error if anything is at warning level, for scripts.
 - `repair-tracker-admin` runs the app's commands on the host: `create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status`.
-- `delete-item` removes an item made by mistake, with its repair log, photos, status history and parts used. It takes the item's `R-` code or Item ID and the name of the person doing it, offers a dry run, and asks for the Item ID to be typed before deleting. The parts go back into stock. The web app cannot delete items.
+- `delete-item` removes an item made by mistake, with its repair log, photos, status history and parts used. It takes the item's `R-` code or Item ID and the name of the person doing it, offers a dry run, and asks for the Item ID to be typed before deleting. The parts go back into stock. The web app cannot delete items, because that would remove money records.
 
 ### The host
 
 - **Start on boot.** The app starts automatically after boot and restarts if it fails, from a systemd service in a sandbox. An install script sets this up on Ubuntu 24.04 and can be run again to upgrade.
 - **Backups.** An automatic backup shortly after each boot (and daily while the host stays on) to a folder on the host's local disk, `/var/backups/repair-tracker`. The newest 10 are kept, everything has a checksum, and the restore script checks a backup before changing anything. A restore can be tried without touching live data. A warning appears at the top of every page when a backup fails or is overdue.
+- **Second backup copy.** Each backup can be repeated into a second folder, such as a mounted USB disk, with its own set of generations. It is refused if the folder is missing, is not a mount point (unless allowed), or is the same as the first. A failure of the second copy shows as a failed backup.
+- **Uninstall.** `repair-tracker-uninstall` removes the program, services, commands and settings, and puts back the Caddyfile that was there before. It keeps the data and backups unless it is told to delete them, and then asks for a phrase to be typed. A `--dry-run` shows the plan.
 - **HTTPS.** `install.sh --https NAME` puts Caddy in front of the app, with its own certificate authority. The app then listens on the host only, the session cookie is secure-only, and a week-long HSTS header is sent. Ports 443 and 80 are opened to the home network, and the app's own port is closed.
 - **Hardening.** A firewall, key-only SSH where a key exists, the app confined to its own user and folder, and automatic security updates.
 - **Sign-in.** After signing in the app opens the Items list. A visitor sent to sign in from a particular page goes back to that page. The site's address (`/`) opens the Items list.
@@ -84,22 +91,9 @@ In the order I would do them.
 
 | # | What | Why |
 |---|---|---|
-| 1 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore | The host has not yet run the newest version. A backup of the live data should also be copied off the host's disk |
-| 2 | Turn on HTTPS on the host (`install.sh --https ronalson.local`) and trust the certificate in Firefox on each laptop and the workshop iMac | The sign-in travels in plain text across the home network. It is built and has been tried through a real Caddy on a Mac, but not yet on the NUC |
+| 1 | On the host, run `check-history`, make a backup, and test a restore | A backup of the live data should also be copied off the host's disk, because the backups are on the same disk as the data |
 
-Proposed, but not agreed:
-
-- Filter the Items list by make and by date range, and show 50 items at a time with the sort applied before paging.
-- A list of every status change, with who made it, on the item page. The data is already stored.
-- Allow Waiting for parts to Scrapped. An item given up on while waiting cannot be scrapped today.
-- A Scan page with an always-focused field, if a scan lands in the wrong field often enough to be a nuisance. The search box is focused on the Reports, Items and Stock pages, and has an access key.
-- Copy backups to a second place automatically, such as a USB disk or a cloud drive.
-- Disk health (SMART) on the Host page. It needs root, so it would take a small root timer that writes a file for the app to read, like the backup status.
-- Stop Enter submitting the receive-stock and stock-check forms, as on the Add and Edit forms.
-- A way to record that an item has no serial number, since the form insists on one.
-- An uninstall script.
-- Deleting a document, a component, or a single photo (items can be deleted from the command line only).
-
+Nothing is proposed at the moment. Ideas go here before they are agreed.
 ## Out of scope
 
 - Public internet access.

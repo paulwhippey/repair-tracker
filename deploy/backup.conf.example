@@ -4,6 +4,14 @@
 # Use a separate disk or partition if you have one, so a failed disk does not take the backups
 # with it.
 BACKUP_DIR=/var/backups
+# Optional: a second place for the backups, such as a USB disk, so that a failed disk does not
+# take the only copy with it. Each backup is made there too, in its own folder of backups
+# (with the same number kept). It must be a mounted disk. If it is not plugged in the backup is
+# still made here, and the app shows a warning. To restore from it:
+#   sudo repair-tracker-restore --source-dir /mnt/backup-usb
+# BACKUP_COPY_DIR=/mnt/backup-usb
+# Set to 1 to allow a folder that is not a mounted disk, such as a share mounted another way.
+# BACKUP_COPY_ANY_FOLDER=0
 # How many backups to keep, and how long to wait before making another.
 KEEP_GENERATIONS=10
 MIN_INTERVAL_HOURS=6

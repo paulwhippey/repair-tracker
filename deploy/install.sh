@@ -192,7 +192,7 @@ step_packages() {
   # python3-pkg-resources is listed because gunicorn 20.1 imports it, and a bare Python no
   # longer includes it.
   run apt-get install -y python3 python3-flask python3-pil gunicorn \
-    python3-pkg-resources util-linux ufw unattended-upgrades bluez
+    python3-pkg-resources util-linux ufw unattended-upgrades bluez smartmontools
   if [ -n "$HTTPS_HOST" ]; then
     # Caddy is in Ubuntu's own repository, so it gets security updates like the rest.
     run apt-get install -y caddy
@@ -233,12 +233,13 @@ step_app() {
   # Compiled once now, because the app cannot write them itself when it runs.
   run python3 -m compileall -q "$APP_DIR"
 
-  for script in lib.sh backup.sh restore.sh admin.sh; do
+  for script in lib.sh backup.sh restore.sh admin.sh smart-check.py uninstall.sh; do
     run install -m 0755 "$SRC/deploy/$script" "$BIN_DIR/$script"
   done
   run ln -sf "$BIN_DIR/backup.sh" /usr/local/bin/repair-tracker-backup
   run ln -sf "$BIN_DIR/restore.sh" /usr/local/bin/repair-tracker-restore
   run ln -sf "$BIN_DIR/admin.sh" /usr/local/bin/repair-tracker-admin
+  run ln -sf "$BIN_DIR/uninstall.sh" /usr/local/bin/repair-tracker-uninstall
 }
 
 step_config() {
@@ -272,7 +273,8 @@ EOF
 
 step_services() {
   say "== Starting the app"
-  for unit in repair-tracker.service repair-tracker-backup.service repair-tracker-backup.timer; do
+  for unit in repair-tracker.service repair-tracker-backup.service repair-tracker-backup.timer \
+    repair-tracker-smart.service repair-tracker-smart.timer; do
     run install -m 0644 "$SRC/deploy/$unit" "$UNIT_DIR/$unit"
   done
   run systemctl daemon-reload
@@ -286,6 +288,9 @@ step_services() {
   fi
   if confirm "Back up automatically a few minutes after every start?"; then
     run systemctl enable --now repair-tracker-backup.timer
+  fi
+  if confirm "Check the disks' health a few minutes after every start, and daily?"; then
+    run systemctl enable --now repair-tracker-smart.timer
   fi
 
   if [ "$DRY_RUN" -eq 1 ]; then

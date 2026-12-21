@@ -164,3 +164,23 @@ tfoot th { border-top: 2px solid #999; }
 .licence pre { white-space: pre-wrap; background: #f6f6f4; border: 1px solid #e3e8ec; border-radius: 4px; padding: 0.75rem 1rem; font-size: 0.85rem; }
 .licence summary { cursor: pointer; }
 header .config-link { margin-right: 1rem; }
+
+label.check { display: flex; gap: 0.5rem; align-items: center; }
+label.check input { padding: 0; }
+
+.item-filter { max-width: none; align-items: end; margin: 0 0 0.75rem; }
+.pager { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; }
+
+/* --- Scan page --- */
+.scan-wrap { max-width: 36rem; margin: 3rem auto; text-align: center; }
+.scan-wrap form { max-width: none; }
+.scan-wrap label { font-size: 1.1rem; }
+.scan-input { font-size: 2rem; text-align: center; padding: 1rem; }
+.scan-wrap .flash { text-align: left; }
+
+/* --- Deleting --- */
+button.danger { background: #8a1c1c; }
+.confirm { max-width: 36rem; }
+.confirm-picture { max-width: 100%; max-height: 16rem; border-radius: 4px; }
+.delete-link { font-size: 0.85rem; margin-left: 0.4rem; }
+.photos li { display: flex; flex-direction: column; align-items: flex-start; }

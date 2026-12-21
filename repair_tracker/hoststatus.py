@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import backup
+from . import backup, smart
 
 OK, INFO, WARN, ERROR = "ok", "info", "warn", "error"
 LEVEL_WORDS = {OK: "OK", INFO: "", WARN: "Warning", ERROR: "Problem"}
@@ -46,6 +46,12 @@ class Sources:
     run: Path = Path("/run")
     update_notifier: Path = Path("/var/lib/update-notifier")
     os_release: Path = Path("/etc/os-release")
+    # Where the disk health check leaves its answers. None means the data folder's own file.
+    smart_file: Path | None = None
+
+    @property
+    def smart_path(self) -> Path:
+        return self.smart_file or self.data_dir / smart.FILE_NAME
 
     @classmethod
     def from_config(cls, config) -> "Sources":
@@ -56,6 +62,7 @@ class Sources:
             "run": "HOST_RUN_DIR",
             "update_notifier": "HOST_UPDATE_NOTIFIER_DIR",
             "os_release": "HOST_OS_RELEASE",
+            "smart_file": "HOST_SMART_FILE",
         }
         extra = {name: Path(config[key]) for name, key in defaults.items() if config.get(key)}
         return cls(
@@ -405,6 +412,48 @@ def _backup_lines(src: Sources, dest: Path | None, quick: bool) -> list[Line]:
     return lines
 
 
+def _smart_lines(src: Sources, now: datetime) -> list[Line]:
+    """One line for each disk the health check reported on. It is the health check's answer,
+    from when it last ran, and not asked for now."""
+    data = smart.load(src.smart_path)
+    if data is None:
+        return [
+            Line(
+                "Disk health",
+                "Not checked yet",
+                INFO,
+                "The check runs a few minutes after the host starts. See the install guide.",
+            )
+        ]
+    when = smart.checked_at(data)
+    if isinstance(data.get("error"), str) and data["error"].strip():
+        return [Line("Disk health", "Not available", INFO, data["error"].strip()[:120])]
+    disks = data.get("disks") if isinstance(data.get("disks"), list) else []
+    if not disks:
+        return [
+            Line(
+                "Disk health",
+                "No disk reported",
+                INFO,
+                "None of this host's disks gave health figures. A virtual machine often does not.",
+            )
+        ]
+    lines = []
+    for disk in disks:
+        name, level, value, detail = smart.judge(disk)
+        lines.append(Line(f"Health of {name}", value, level, detail))
+    if when is not None and (now - when).days >= smart.STALE_DAYS:
+        lines.append(
+            Line(
+                "Disk health last checked",
+                f"{(now - when).days} days ago",
+                WARN,
+                "The check normally runs after each start. Is it switched on?",
+            )
+        )
+    return lines
+
+
 def _data_lines(src: Sources) -> list[Line]:
     try:
         database = human_bytes(src.database.stat().st_size)
@@ -437,6 +486,7 @@ def collect(src: Sources, quick: bool = False, now: datetime | None = None) -> R
         Section("Host", host),
         Section("Updates", [] if quick else _update_lines(src)),
         Section("Backups", _backup_lines(src, dest, quick)),
+        Section("Disk health", _smart_lines(src, now or datetime.now(UTC))),
     ]
     if quick:
         # The banner needs the restart notice and nothing else from the updates section.

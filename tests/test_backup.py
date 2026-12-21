@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import stat
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -470,3 +471,41 @@ def test_command_line_status_and_snapshot(data, capsys):
     }
     assert backup.main(["snapshot", "--data", str(data)]) == 0
     assert "Saved" in capsys.readouterr().out
+
+
+# --- a backup that does not touch the status the app shows ---------------------------
+
+
+def test_a_backup_made_without_recording_leaves_the_status_file_alone(data, stick):
+    backup.run_backup(data, stick, record=False)
+    assert not (data / backup.STATUS_NAME).exists()
+    assert len(backup.list_generations(stick)) == 1
+
+
+def test_a_failure_without_recording_is_still_raised_but_not_written(data, tmp_path):
+    with pytest.raises(backup.BackupError):
+        backup.run_backup(data, tmp_path / "nowhere", record=False)
+    assert not (data / backup.STATUS_NAME).exists()
+
+
+def test_recording_is_the_default_and_a_failure_is_written(data, tmp_path):
+    with pytest.raises(backup.BackupError):
+        backup.run_backup(data, tmp_path / "nowhere")
+    assert read_status(data)["ok"] is False
+
+
+def test_the_command_line_flag_does_the_same(data, stick):
+    assert backup.main(["run", "--data", str(data), "--dest", str(stick), "--no-status"]) == 0
+    assert not (data / backup.STATUS_NAME).exists()
+    time.sleep(1.1)  # a backup is named for the second it was made in
+    assert backup.main(["run", "--data", str(data), "--dest", str(stick), "--force"]) == 0
+    assert read_status(data)["ok"] is True
+
+
+def test_an_existing_status_is_not_overwritten_by_a_second_copy(data, stick, tmp_path):
+    backup.run_backup(data, stick)
+    before = (data / backup.STATUS_NAME).read_text()
+    other = tmp_path / "other"
+    other.mkdir()
+    backup.run_backup(data, other, record=False)
+    assert (data / backup.STATUS_NAME).read_text() == before

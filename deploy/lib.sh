@@ -10,6 +10,8 @@ CONFIG="${REPAIR_TRACKER_BACKUP_CONF:-/etc/repair-tracker/backup.conf}"
 
 # Defaults. backup.conf can change any of them.
 BACKUP_DIR=/var/backups
+BACKUP_COPY_DIR=
+BACKUP_COPY_ANY_FOLDER=0
 DATA_DIR=/var/lib/repair-tracker
 APP_DIR=/opt/repair-tracker/app
 SERVICE_USER=repairtracker

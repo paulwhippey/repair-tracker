@@ -102,12 +102,20 @@ def validate_item_form(form, is_sold: bool = False, creating: bool = True) -> tu
         "item_ref": None,
         "make": _text(form, "make", "the make", 80, errors, required=True),
         "model": _text(form, "model", "the model", 80, errors, required=True),
-        "serial_number": _text(
-            form, "serial_number", "the serial number", 80, errors, required=True
-        ),
+        "serial_number": _text(form, "serial_number", "the serial number", 80, errors),
         "fault": _text(form, "fault", "fault", 2000, errors),
         "seal_details": _text(form, "seal_details", "seal details", 2000, errors),
     }
+    # Either there is a serial number, or the person says there is none.
+    values["no_serial"] = 1 if form.get("no_serial") else 0
+    if values["no_serial"] and values["serial_number"]:
+        errors["serial_number"] = (
+            "Clear the serial number, or untick 'This item has no serial number'."
+        )
+    elif not values["no_serial"] and not values["serial_number"] and "serial_number" not in errors:
+        errors["serial_number"] = (
+            "Enter the serial number, or tick 'This item has no serial number'."
+        )
     ref_text = form.get("item_ref", "").strip()
     if ref_text:
         try:
@@ -151,8 +159,8 @@ def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
         _check_ref_is_free(db, ref)
         cursor = db.execute(
             "INSERT INTO items (name, make, model, serial_number, fault, seal_details,"
-            " purchase_pence, fees_pence, acquired_on, created_by, item_ref)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " purchase_pence, fees_pence, acquired_on, created_by, item_ref, no_serial)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 _name_for(values, ref),
                 values["make"],
@@ -165,6 +173,7 @@ def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
                 values["acquired_on"],
                 user_id,
                 ref,
+                values.get("no_serial", 0),
             ),
         )
         item_id = cursor.lastrowid
@@ -198,6 +207,7 @@ _EDITABLE_FIELDS = (
     "make",
     "model",
     "serial_number",
+    "no_serial",
     "fault",
     "seal_details",
     "purchase_pence",
@@ -216,7 +226,8 @@ def update_item(db: sqlite3.Connection, user_id: int, item_id: int, values: dict
         _check_ref_is_free(db, values["item_ref"], own_id=item_id)
         db.execute(
             "UPDATE items SET item_ref = ?, name = ?, make = ?, model = ?, serial_number = ?,"
-            " fault = ?, seal_details = ?, purchase_pence = ?, fees_pence = ?, acquired_on = ?,"
+            " no_serial = ?, fault = ?, seal_details = ?, purchase_pence = ?, fees_pence = ?,"
+            " acquired_on = ?,"
             " sale_pence = COALESCE(?, sale_pence), sold_on = COALESCE(?, sold_on),"
             " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
             (
@@ -225,6 +236,7 @@ def update_item(db: sqlite3.Connection, user_id: int, item_id: int, values: dict
                 values["make"],
                 values["model"],
                 values["serial_number"],
+                values.get("no_serial", before["no_serial"]),
                 values["fault"],
                 values["seal_details"],
                 values["purchase_pence"],

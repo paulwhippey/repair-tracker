@@ -3,6 +3,7 @@ stateDiagram-v2
   Acquired --> Diagnosing
   Diagnosing --> WaitingForParts
   WaitingForParts --> Diagnosing
+  WaitingForParts --> Scrapped
   Diagnosing --> Repaired
   Diagnosing --> Scrapped
   Repaired --> Listed
