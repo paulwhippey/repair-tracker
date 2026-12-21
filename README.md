@@ -2,7 +2,7 @@
 
 A small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.
 
-> **Status: early development, in daily use on a home network.** Everything described below is built and tested. Printed barcode labels have been checked on the P21 and scan correctly. The newest changes (the reports page, backups to the local disk) still need installing on the host. See [What is next](#what-is-next).
+> **Version 1.0.** Complete and in daily use on a home network. Everything described below is built and covered by automated tests, and printed barcode labels have been checked on a real P21. See the [changelog](CHANGELOG.md).
 
 The design favours clear, readable code over cleverness.
 
@@ -43,16 +43,12 @@ The app is for use on a home network only and is not meant to be exposed to the 
 
 ## Documentation
 
-- [Scope](docs/scope.md): what it does, what is next, what is out, decisions and success criteria.
+- [Scope](docs/scope.md): what it does, what to do after installing, what is out, decisions and success criteria.
 - [Installing on the host](docs/install.md): the installer, the firewall, making the first backup and testing a restore.
 - [Design](docs/design.md): architecture, data model, key flows, security, deployment, backup and testing.
 
-## What is next
-
-1. Make a backup on the host, test a restore, and copy the backups off the host's disk.
-
-Nothing else is proposed at the moment. See [scope.md](docs/scope.md#what-is-next).
-
+## After installing
+Make a backup on the host, test a restore, and set a second backup folder on another disk. [install.md](docs/install.md) has the steps. No further features are planned.
 ## Running it locally for development
 
 ```

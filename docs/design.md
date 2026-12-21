@@ -1,6 +1,6 @@
 # Repair Tracker: Design
 
-How the app is built. See `scope.md` for what it does and what is next, and `install.md` for putting it on the host.
+How the app is built. See `scope.md` for what it does and what to do after installing, and `install.md` for putting it on the host.
 
 The diagrams are Mermaid files in `docs/images/` with the pictures made from them. To remake one: `mmdc -i docs/images/NAME.mmd -o docs/images/NAME.png -s 2 -b white`.
 
@@ -74,7 +74,7 @@ All the steps run in one database transaction that takes the write lock first (`
 
 ### The item page
 
-- From the top: the heading and links, the stage bar, the status drop-down, then a two-part layout. The Item and Money details are one panel down the left (24rem wide). On the right, two stacked columns hold Repair seal over Photos and Documents over Label, and Parts used and the Repair log run the full width below them. Two fixed columns were used because letting the browser balance the panels with CSS `columns` left an uneven gap.
+- From the top: the heading and links, the stage bar, the status drop-down, then a two-part layout. The Item and Money details are one panel down the left (24rem wide). On the right, two stacked columns hold Repair seal over Photos and Documents over Label, and Parts used, Status history and the Repair log run the full width of the page below them, under the details panel as well. They are in a separate `.item-wide` block after the two-part layout, so they are not held to the right-hand column. Two fixed columns were used because letting the browser balance the panels with CSS `columns` left an uneven gap.
 - Below 75rem the left panel stacks above the right, and below 55rem the two columns become one. The page is not designed for small screens, but a narrow window should not squeeze.
 - **The stage bar is display only.** It has no buttons, links or forms. It shows five arrow-shaped stages (Acquired, Diagnosing, Repaired, Listed, Sold), drawn with CSS `clip-path` and no images. Finished stages are ticked and show the date first entered, and the current stage shows days there. Waiting for parts is a hold on Diagnosing, not a stage, because the flow goes Diagnosing, Waiting, Diagnosing. While on hold, Diagnosing turns amber and shows how long. A scrapped item shows the bar greyed out with a red Scrapped marker and date. A sold item has every stage ticked.
 - **`stages.build`** takes the status, history, today's date and the time zone, and returns plain data for each stage (state, date, days). It says nothing about what can be clicked, and a test checks that. Dates are UK time, and days are calendar days. A stage entered twice counts from the first time.
@@ -96,7 +96,7 @@ All the steps run in one database transaction that takes the write lock first (`
 
 ### The stock page
 
-The component page uses the same layout as the item page (`.item-layout`). A Component panel (code, part number, description, package, location) and a Stock panel (in stock, reorder level, average cost) sit down the left. On the right, two columns hold Receive stock over Stock check, and Documents over Label. The History table runs the full width below them. The low-stock warning stays above the layout, across the page. The same styles are used, so the two pages are drawn alike. A test checks, as for the item page, that every part is present once, in the right place, and that the tags are balanced.
+The component page uses the same layout as the item page (`.item-layout`). A Component panel (code, part number, description, package, location) and a Stock panel (in stock, reorder level, average cost) sit down the left. On the right, two columns hold Receive stock over Stock check, and Documents over Label. The History table runs the full width of the page below them, under the details panel as well, in the same `.item-wide` block. The low-stock warning stays above the layout, across the page. The same styles are used, so the two pages are drawn alike. A test checks, as for the item page, that every part is present once, in the right place, and that the tags are balanced.
 
 ### Documents
 
@@ -234,7 +234,7 @@ The Config page (`/config`, `views_config.py`) is reached from a Config link in 
 - **The favicon.** A person uploads a PNG of up to 2 MB, at least 48 dots on its longest side. `images.make_favicon` accepts only a PNG (by its header, not its name), decodes it and draws it again, so the uploaded file is never kept. A picture that is not square is centred on a clear square, so none of it is cut off. It makes an ICO holding 16, 32 and 48 dots square and a 192 dot PNG. Both are kept in the `favicon` table (migration 0012, one row at most), so a backup holds them. `/favicon.ico` and `/branding/favicon.png` are public, like the logo, because browsers ask for `/favicon.ico` unprompted and the sign-in page needs it. They are sent with the same restrictive policy, `no-cache` and an ETag. The two ETags differ, so a browser cannot be handed the wrong one. Every page links both from `base.html`, with the hash in the address so a new favicon is fetched at once. With no favicon there are no links and the routes give 404. Changes go in the activity log.
 - **The one public picture.** The sign-in page is shown before anyone signs in, so `/branding/logo` can be fetched without a login. It is the only page that can, and a test walks every route to check that. It serves only the processed PNG, with `nosniff` and a content security policy that allows nothing. The page says on the Config page that anyone who can reach the app can see it.
 - **Caching.** The picture is sent with `Cache-Control: no-cache` and an ETag (the hash of the PNG), so a browser keeps it but asks each time, and gets a 304 with no body if it has not changed. The sign-in page links to it with `?v=` and the first 12 characters of the hash, so a new logo is fetched at once.
-- **The sign-in page.** The form sits in a card centred across and down the page, with the logo above the "Sign in" heading when there is one. The page's messages, such as a wrong password or a lockout, are shown inside the card so they are centred with it. To allow that, the page template has a `flashes` block that the sign-in page empties and draws itself. Every other page still shows its messages where it always did. The logo is looked up by a template function (`branding_logo`), so the sign-in code is unchanged.
+- **The sign-in page.** The form sits in a card centred across and down the page, with the logo above the "Repair Tracker: Sign In" heading when there is one. The page's messages, such as a wrong password or a lockout, are shown inside the card so they are centred with it. To allow that, the page template has a `flashes` block that the sign-in page empties and draws itself. Every other page still shows its messages where it always did. The logo is looked up by a template function (`branding_logo`), so the sign-in code is unchanged.
 - **About.** The licence name and copyright line are read from the licence text, and the full text is behind a "Read the full licence" disclosure (a plain `details` element, so no JavaScript). The installer copies only the `repair_tracker` folder to the host, so a copy of the top-level `LICENSE` is kept in the package as `LICENSE.txt`, and a test fails if the two differ. A "This copy" panel shows the Python, Flask, Pillow and SQLite versions and the database version, and a "Built with" table lists the main parts and their licences. The text is escaped like everything else.
 
 ### HTTPS
@@ -368,8 +368,8 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | One Bluetooth connection | The printer accepts one link at a time. If the Nelko app on a phone is connected, printing fails with a message saying so |
 | Bluetooth on the host | The NUC's controller is visible to `bluetoothctl`. Confirm it can reach the printer from where the printer sits. Bluetooth reaches about 10 metres, less through walls |
 | Scanner behaviour | The scanner must be in keyboard mode and send Enter. A keyboard-mode scanner types into whichever field has focus, so a scan while a note is being typed would put the code in the note |
-| Backups on the same disk | A failed disk loses the data and the backups together. Set `BACKUP_COPY_DIR` to a mounted USB disk so each backup is copied there too, and test restores. The second copy is not tested on the host yet |
-| Backups not yet proven | The installer and HTTPS have been run on the host and work. A backup has still to be made there, a restore tried, and the backup folder copied off the host's disk |
+| Backups on the same disk | A failed disk loses the data and the backups together. Set `BACKUP_COPY_DIR` to a mounted USB disk so each backup is copied there too, and test restores. |
+| First backup and restore on a new host | The backup and restore code is tested, but a backup should be made and a restore tried on each new host before relying on it. Copy the backup folder off the host's disk |
 | Plain HTTP until `--https` is used | Without it the sign-in travels unencrypted across the home network |
 | Trusting the local authority | Each computer must trust Caddy's root certificate once, and Firefox needs it imported in its own settings. Until then the browser warns. A rebuilt host makes a new authority |
 | Name resolution | The certificate is for `ronalson.local` only, so opening the app by its IP address warns. Bonjour finds `.local` names on a Mac |
@@ -378,14 +378,12 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | HEIC photos | Photos in HEIC format are refused |
 | PDF viewing in browsers | Check the built-in viewer on desktop Chrome, Firefox and Safari, including opening at a page |
 | Scan page focus | Without JavaScript the field is focused on load and after a failed scan, not whenever focus is lost |
-| Disk health not tried on the host | The collector has been run against a fake `smartctl` only. Check it on the NUC, and note that a virtual disk may give no figures |
-| Uninstall not tried on the host | It has been run against a pretend host only. Try it with `--dry-run` first |
+| Disk health depends on the hardware | The collector is tested against sample `smartctl` output. A virtual disk, or a disk behind some USB and RAID adapters, may report no figures, and the page says so |
 | Older records with blanks | Items without a serial number or parts without a location from before the rule cannot be re-saved until filled in |
 
-## 11. What is next
+## 11. After installing
+Also in `scope.md`.
+1. **Make sure the backups are safe.** On the host run `check-history`, make a backup, test a restore, and set `BACKUP_COPY_DIR` so a copy is made off the host's disk.
+2. **Try the uninstall plan.** `repair-tracker-uninstall --dry-run` prints what it would do and changes nothing.
 
-Also in `scope.md`, in the order I would do them.
-
-1. **Make sure the backups are safe.** On the host run `check-history`, make a backup, test a restore, and copy the backup folder off the host's disk.
-
-Nothing is proposed at the moment.
+No further features are planned.

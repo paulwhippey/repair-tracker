@@ -148,3 +148,20 @@ def test_the_page_has_no_mismatched_or_unclosed_tags(signed_in):
         page=f"/items/{item}",
     )
     assert tag_problems(page(signed_in, comp)) == []
+
+
+def test_the_history_runs_the_full_page_width_under_the_details(signed_in):
+    html = page(signed_in, add_component(signed_in))
+    assert html.count('class="item-wide"') == 1
+    above, wide = html.split('<div class="item-wide">', 1)
+    assert 'class="panel wide"' not in above
+    assert headings(wide) == ["History"]
+    assert html.index("</aside>") < html.index('class="item-wide"')
+    assert html.index('class="item-panels"') < html.index('class="item-wide"')
+    assert tag_problems(html) == []
+
+
+def test_receive_stock_labels(signed_in):
+    html = page(signed_in, add_component(signed_in))
+    assert "Quantity <input" in html and "Price Each (£) <input" in html
+    assert "How many" not in html and "Cost of one (£)" not in html

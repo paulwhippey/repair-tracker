@@ -4,6 +4,7 @@ place, and that the page's tags are well formed."""
 
 import re
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 from conftest import log_in
@@ -196,3 +197,59 @@ def test_the_balance_check_really_notices_a_stray_closing_tag():
     assert tag_problems("<div><p>x</p></div></div>") != []
     assert tag_problems("<div><p>x</p>") != []
     assert tag_problems("<div><p>x</p></div>") == []
+
+
+# --- the full-width block under the two columns ---------------------------------------
+
+
+def split_wide(html):
+    """(everything above the full-width block, the full-width block)."""
+    above, below = html.split('<div class="item-wide">', 1)
+    return above, below
+
+
+def test_parts_used_and_everything_below_it_run_the_full_page_width(signed_in):
+    html = page(signed_in, add_item(signed_in))
+    above, wide = split_wide(html)
+    assert html.count('class="item-wide"') == 1
+    # None of the wide panels is inside the two-column layout, so none is beside the details.
+    assert 'class="panel wide"' not in above
+    assert [headings(w) for w in wide.split('<section class="panel wide">')[1:]] == [
+        ["Parts used"],
+        ["Status history"],
+        ["Repair log"],
+    ]
+    # The block comes after the details panel and after the small panels.
+    assert html.index("</aside>") < html.index('class="item-wide"')
+    assert html.index('class="item-panels"') < html.index('class="item-wide"')
+    assert headings(above)[-1] == "Label"
+
+
+def test_the_full_width_block_is_not_inside_the_layout_grid(signed_in):
+    from html.parser import HTMLParser
+
+    class Depth(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack, self.wide_parents = [], None
+
+        def handle_starttag(self, tag, attrs):
+            classes = dict(attrs).get("class") or ""
+            if tag == "div" and classes == "item-wide":
+                self.wide_parents = [c for _, c in self.stack]
+            if tag not in {"input", "br", "img", "meta", "link", "hr"}:
+                self.stack.append((tag, classes))
+
+        def handle_endtag(self, tag):
+            while self.stack and self.stack.pop()[0] != tag:
+                pass
+
+    parser = Depth()
+    parser.feed(page(signed_in, add_item(signed_in)))
+    assert parser.wide_parents is not None
+    assert "item-layout" not in parser.wide_parents and "item-panels" not in parser.wide_parents
+
+
+def test_the_wide_block_has_spacing_in_the_stylesheet():
+    css = (Path(__file__).resolve().parent.parent / "repair_tracker/static/style.css").read_text()
+    assert ".item-wide {" in css
