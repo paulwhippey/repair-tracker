@@ -44,7 +44,7 @@ The rules live in modules without `views` in their name, so they can be tested w
 - Parts can only be added to or removed from an item until it is sold or scrapped, so the profit recorded for a finished item cannot change afterwards. A part added by mistake is removed, which returns it to stock and writes a "returned" movement at the cost it was used at. The component's average cost does not change.
 - The repair log (`notes`) is never edited or deleted. Entries have a kind: a person's note, an automatic status entry, an automatic parts entry, or a document entry that links to a library document and page.
 - The database enforces the main rules itself with CHECK constraints: a sold item must have a sale price and date, statuses and reasons must be from the allowed lists, and money and quantities cannot be negative.
-- Schema changes are numbered SQL files in `repair_tracker/migrations/` (0001 to 0008). Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over.
+- Schema changes are numbered SQL files in `repair_tracker/migrations/` (0001 to 0009). Each records its own version as its last statement, so a change and the record of it succeed or fail together. SQLite cannot change a CHECK rule on an existing table, so a migration that needs to rebuilds the table and copies the rows over.
 - Documents are stored once and identified by checksum, so the same PDF uploaded twice is one library entry. `document_links` connects a document to an item or a component, with an optional page number and a short note. A link points at one or the other, never both, and the same document, target and page cannot be linked twice.
 
 ### Item status flow
@@ -197,6 +197,17 @@ The web app has no way to delete an item, so the repair log and money records st
 - **The banner.** It is worked out on every page a signed-in person opens, in "quick" mode, which reads a few small files and asks the disk its size but does not walk the photo and backup folders. A test checks that. A failed or overdue backup already has its own banner, so it is left out of the host one. `REPAIR_TRACKER_HOST_BANNER=0` turns the banner off. The tests turn it off by default, because it reads the real disk, which could be nearly full where they run.
 - **Not included.** Disk health (SMART) needs root, so it is not read. There is no history, because the host is often off and a snapshot is enough.
 
+### The Config page and the sign-in logo
+
+The Config page (`/config`, `views_config.py`) is reached from a Config link in the header, beside the signed-in name, and not from the main navigation. It has a link to the Host page, and panels for the logo and the about information.
+
+- **The logo.** A person uploads a JPEG, PNG or WebP of up to 2 MB. `images.make_logo` decodes it and draws it again as a PNG that fits inside 600 x 300 dots and is never enlarged. A photo saved on its side is turned upright, a transparent background is kept (a logo often has one), and everything else in the file, such as where a photo was taken, is dropped. A picture of more than 64 million dots is refused, as for thumbnails. SVG, GIF and anything that only claims to be a picture are refused, because the type is read from the file's first bytes. What is stored is never the uploaded file. A refused upload changes nothing.
+- **Where it is kept.** In the `branding` table (migration 0009), as a BLOB, not a file. The table can hold at most one row (`id` is checked to be 1), so there is one logo. Because it is in the database, backups and restores carry it with everything else. Setting and removing it are logged in the activity log with who did it.
+- **The one public picture.** The sign-in page is shown before anyone signs in, so `/branding/logo` can be fetched without a login. It is the only page that can, and a test walks every route to check that. It serves only the processed PNG, with `nosniff` and a content security policy that allows nothing. The page says on the Config page that anyone who can reach the app can see it.
+- **Caching.** The picture is sent with `Cache-Control: no-cache` and an ETag (the hash of the PNG), so a browser keeps it but asks each time, and gets a 304 with no body if it has not changed. The sign-in page links to it with `?v=` and the first 12 characters of the hash, so a new logo is fetched at once.
+- **The sign-in page.** The form sits in a card centred across and down the page, with the logo above the "Sign in" heading when there is one. The page's messages, such as a wrong password or a lockout, are shown inside the card so they are centred with it. To allow that, the page template has a `flashes` block that the sign-in page empties and draws itself. Every other page still shows its messages where it always did. The logo is looked up by a template function (`branding_logo`), so the sign-in code is unchanged.
+- **About.** The licence name and copyright line are read from the licence text, and the full text is behind a "Read the full licence" disclosure (a plain `details` element, so no JavaScript). The installer copies only the `repair_tracker` folder to the host, so a copy of the top-level `LICENSE` is kept in the package as `LICENSE.txt`, and a test fails if the two differ. A "This copy" panel shows the Python, Flask, Pillow and SQLite versions and the database version, and a "Built with" table lists the main parts and their licences. The text is escaped like everything else.
+
 ### Signing in
 
 After signing in the app opens the Items list. A visitor sent to sign in from a particular page, such as a scanned label's address, goes back to that page. The site's address (`/`) counts as no particular page, and redirects to the Items list.
@@ -208,6 +219,7 @@ After signing in the app opens the Items list. A visitor sent to sign in from a 
 | Visitor on wifi reaches the host | Guest wifi on the router. Host firewall (`ufw`) allows the app port only from the home network and SSH only from one address |
 | Password guessing | Salted scrypt hashes, an account locks for 15 minutes after 5 failed logins, an unknown username gets the same message and timing as a wrong password, 8-hour session |
 | Forged requests | CSRF token on every POST, checked for all routes by one test, and a session cookie marked HttpOnly and SameSite=Lax |
+| Someone sees the logo without signing in | Intended, and said on the Config page. It is the only public page, serves only a re-encoded PNG that cannot run as a page, and a test checks that no other page is open |
 | A page left without a login check | Each page file checks for a login in one place, and a test visits every route to confirm it |
 | Malicious upload | Allow only JPEG, PNG, WebP and PDF, check the file header, size limits, store outside the web root under a hash name, serve only to signed-in users with a safe content type and `nosniff` |
 | SQL injection | Parameterised queries only. Sort keys come from a fixed list |
@@ -283,6 +295,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `reports.py`, `charts.py` | The Reports figures, and the SVG bar charts |
 | `barcode.py`, `labels.py` | The Code 128 encoder, and drawing the label images |
 | `backup.py` | Backups, restores and the status file, run on its own with `python3 -m repair_tracker.backup` |
+| `branding.py`, `about.py`, `views_config.py` | The sign-in logo (rules and the pages for it), and the licence and version facts on the Config page |
 | `cli.py` | `create-user`, `check-stock`, `check-history`, `reindex-search`, `delete-item` and `host-status` commands |
 | `hoststatus.py`, `views_host.py` | The host snapshot (disk, memory, load, temperature, updates, backups), and the Host page |
 | `deletion.py` | Deleting an item and what hangs off it, for the `delete-item` command only |

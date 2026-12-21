@@ -12,7 +12,9 @@ def test_migrations_apply_once(app):
 
 def test_migration_is_recorded(db):
     versions = [r["version"] for r in db.execute("SELECT version FROM schema_migrations")]
-    assert versions == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
+    assert versions == [
+        "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009",
+    ]  # fmt: skip
 
 
 def test_database_uses_wal_mode(db):
@@ -289,7 +291,7 @@ def test_several_processes_starting_at_once_do_not_clash_over_migrations(tmp_pat
     applied = sorted(out.strip() for out, _ in results)
     # One process did all the work. The other three found nothing left to do.
     assert applied.count("") == 3
-    assert applied[-1] == "0001,0002,0003,0004,0005,0006,0007,0008"
+    assert applied[-1] == "0001,0002,0003,0004,0005,0006,0007,0008,0009"
 
 
 def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
@@ -314,5 +316,5 @@ def test_migrating_waits_while_another_process_holds_the_lock(tmp_path):
     _, error = worker.communicate(timeout=60)
     assert worker.returncode == 0, error
     conn = db.connect(path)
-    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 8
+    assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 9
     conn.close()

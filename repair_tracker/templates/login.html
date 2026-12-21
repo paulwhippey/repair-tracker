@@ -1,15 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Sign in - Repair Tracker{% endblock %}
+{# The messages go inside the card, not above it, so they are centred with it. #}
+{% block flashes %}{% endblock %}
 {% block content %}
-<h1>Sign in</h1>
-<form method="post">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Username
-    <input name="username" autocomplete="username" required autofocus>
-  </label>
-  <label>Password
-    <input name="password" type="password" autocomplete="current-password" required>
-  </label>
-  <button type="submit">Sign in</button>
-</form>
+{% set logo = branding_logo() %}
+<div class="login-wrap">
+  <div class="panel login-card">
+    {% if logo %}
+    <img class="login-logo" src="{{ logo.url }}" width="{{ logo.width }}" height="{{ logo.height }}" alt="Logo">
+    {% endif %}
+    <h1>Sign in</h1>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p class="flash {{ category }}" role="alert">{{ message }}</p>
+    {% endfor %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Username
+        <input name="username" autocomplete="username" required autofocus>
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
+</div>
 {% endblock %}

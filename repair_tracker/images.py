@@ -11,6 +11,7 @@ hash. It can always be made again, so thumbnails are not part of the backups.
 """
 
 import hashlib
+import io
 import os
 import re
 import tempfile
@@ -27,6 +28,10 @@ THUMB_QUALITY = 80
 # A picture with more dots than this is not decoded, because it could use all the memory.
 # A 48 megapixel phone photo is well inside it.
 MAX_THUMB_SOURCE_PIXELS = 64_000_000
+# The sign-in page logo: the largest file accepted, and the box the stored copy fits inside.
+# The page shows it at most 20rem wide, so this is sharp on a high resolution screen.
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+LOGO_BOX = (600, 300)
 
 
 def detect(data: bytes) -> tuple[str, str] | None:
@@ -133,3 +138,39 @@ def ensure_thumbnail(upload_dir: str, sha256: str, ext: str) -> Path:
     if not target.is_file():
         make_thumbnail(path_for(upload_dir, sha256, ext), target)
     return target
+
+
+class LogoError(ValueError):
+    """The logo cannot be used. The message is meant to be shown to the person."""
+
+
+def make_logo(data: bytes) -> tuple[bytes, int, int]:
+    """Turn an uploaded picture into the logo to store: (PNG bytes, width, height).
+
+    The picture is decoded and drawn again, so what is stored is never the uploaded file. It
+    fits inside LOGO_BOX and is never enlarged. A picture a camera saved on its side is turned
+    upright, a picture with transparency keeps it (a logo often has a clear background), and
+    everything else about the file, such as where it was taken, is dropped. Raises LogoError.
+    """
+    if len(data) > MAX_LOGO_BYTES:
+        raise LogoError("That picture is larger than 2 MB.")
+    if detect(data) is None:
+        raise LogoError("Only JPEG, PNG and WebP pictures can be used.")
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            width, height = picture.size
+            if width * height > MAX_THUMB_SOURCE_PIXELS:
+                raise LogoError("That picture is too large to use.")
+            picture = ImageOps.exif_transpose(picture)
+            if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
+                picture = picture.convert("RGBA")
+            elif picture.mode != "RGB":
+                picture = picture.convert("RGB")
+            picture.thumbnail(LOGO_BOX, Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            picture.save(out, "PNG", optimize=True)
+            return out.getvalue(), picture.width, picture.height
+    except LogoError:
+        raise
+    except Exception as error:  # Pillow raises many kinds of error for a damaged file
+        raise LogoError("That picture could not be read. Try another.") from error

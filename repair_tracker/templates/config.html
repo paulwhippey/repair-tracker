@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Config - Repair Tracker{% endblock %}
+{% block content %}
+<h1>Config</h1>
+<p><a href="{{ url_for('host.show_host') }}">Host status</a></p>
+<div class="panels-stack">
+<section class="panel">
+  <h2>Sign-in logo</h2>
+  <p>A picture shown above the sign-in form. Anyone who can reach the app can see it, because the sign-in page is shown before anyone signs in.</p>
+  {% if logo %}
+  <p class="logo-preview"><img src="{{ url_for('branding.logo', v=logo['sha256'][:12]) }}" width="{{ logo['width'] }}" height="{{ logo['height'] }}" alt="The current logo"></p>
+  <p class="note">Stored as {{ logo['width'] }} x {{ logo['height'] }} dots. Changed {{ logo['updated_at']|local_time }}.</p>
+  {% else %}
+  <p>No logo has been set.</p>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('config.upload_logo') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ 'Replace the logo' if logo else 'Choose a logo' }} (JPEG, PNG or WebP, up to {{ max_mb }} MB)
+      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" required>
+    </label>
+    <small>It is shrunk to fit inside 600 x 300 dots. A PNG with a clear background keeps it.</small>
+    <button type="submit">Upload logo</button>
+  </form>
+  {% if logo %}
+  <form method="post" action="{{ url_for('config.remove_logo') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Remove the logo</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>About</h2>
+  <p>Repair Tracker is a small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.</p>
+  <dl class="details">
+    <dt>Licence</dt><dd>{{ licence_name }}</dd>
+    {% if copyright %}<dt>Copyright</dt><dd>{{ copyright }}</dd>{% endif %}
+  </dl>
+  {% if licence %}
+  <details class="licence">
+    <summary>Read the full licence</summary>
+    <pre>{{ licence }}</pre>
+  </details>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>This copy</h2>
+  <dl class="details">
+    {% for label, value in facts %}
+    <dt>{{ label }}</dt><dd>{{ value }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="panel">
+  <h2>Built with</h2>
+  <table>
+    <thead><tr><th>Part</th><th>Licence</th><th>Used for</th></tr></thead>
+    <tbody>
+    {% for name, licence_of, use in built_with %}
+    <tr><td>{{ name }}</td><td>{{ licence_of }}</td><td>{{ use }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">Each of these keeps its own licence.</p>
+</section>
+</div>
+{% endblock %}
