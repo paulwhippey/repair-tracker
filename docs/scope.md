@@ -43,7 +43,7 @@ Two people, each with their own login. Every change records who made it and when
 ### Labels and scanning
 
 - Labels for items and stock bins, sized 14 x 40 mm for the Nelko P21. An item's label has its 12 digit Item ID in large type with a Code 128 barcode of it beneath. A component's has the part number in large type and a barcode of its `C-` code.
-- The app produces the image as it reads (320 x 96 pixels) and turned a quarter turn either way (96 x 320 pixels), to download and print from the Nelko app.
+- The app produces the image as it reads (320 x 96 pixels). The Label box on an item or stock page holds just its heading and the picture. Save the picture and print it from the Nelko app. The picture's own address also offers it as a download if `?download=1` is added.
 - A USB barcode scanner types the code into the search box and presses Enter. An Item ID, an `R-` code or a `C-` code opens that record. A code that matches nothing says so. Anything else is an ordinary search.
 - The Add and Edit forms for items and components ignore Enter, so a scan into a serial number field does not save the form.
 

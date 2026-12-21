@@ -32,16 +32,9 @@ def test_label_is_the_size_of_a_14_by_40_mm_label_in_pure_black_and_white():
     assert set(image.convert("L").tobytes()) == {0, 255}  # both used, so it is not blank
 
 
-def test_rotated_labels_are_the_shape_the_printer_takes():
-    cw = labels.render("202612010001", "202612010001", rotate="cw")
-    ccw = labels.render("202612010001", "202612010001", rotate="ccw")
-    assert cw.size == ccw.size == (96, 320)
-    assert ImageChops.difference(cw, ccw).getbbox() is not None
-
-
-def test_turning_one_way_and_back_gives_the_original():
-    cw = labels.render("202612010001", "202612010001", rotate="cw")
-    assert ImageChops.difference(cw.rotate(90, expand=True), label()).getbbox() is None
+def test_there_is_no_turning_option_any_more():
+    with pytest.raises(TypeError):
+        labels.render("202612010001", "202612010001", rotate="cw")
 
 
 def test_the_same_input_always_gives_the_same_image():

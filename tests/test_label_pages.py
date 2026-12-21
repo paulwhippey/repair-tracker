@@ -38,15 +38,13 @@ def test_component_label_is_a_png_too(signed_in):
     assert png(response).size == (320, 96)
 
 
-@pytest.mark.parametrize("turn", ["cw", "ccw"])
-def test_turned_labels_are_the_printer_shape(signed_in, turn):
+def test_a_turn_option_is_ignored_and_the_label_is_always_the_same_flat_one(signed_in):
     item = add_item(signed_in)
-    assert png(signed_in.get(f"/labels/item/{item}.png?rotate={turn}")).size == (96, 320)
-
-
-def test_a_bad_turn_is_refused(signed_in):
-    item = add_item(signed_in)
-    assert signed_in.get(f"/labels/item/{item}.png?rotate=sideways").status_code == 400
+    flat = signed_in.get(f"/labels/item/{item}.png")
+    for turn in ("cw", "ccw", "sideways"):
+        response = signed_in.get(f"/labels/item/{item}.png?rotate={turn}")
+        assert response.status_code == 200 and response.data == flat.data
+    assert png(flat).size == (320, 96)
 
 
 def test_download_is_an_attachment_named_for_the_item(signed_in):
@@ -57,8 +55,6 @@ def test_download_is_an_attachment_named_for_the_item(signed_in):
     assert (
         download.headers["Content-Disposition"] == 'attachment; filename="label-202612010001.png"'
     )
-    turned = signed_in.get(f"/labels/item/{item}.png?rotate=cw&download=1")
-    assert 'filename="label-202612010001-cw.png"' in turned.headers["Content-Disposition"]
     comp = add_component(signed_in)
     named = signed_in.get(f"/labels/component/{comp}.png?download=1")
     assert 'filename="label-C-0001.png"' in named.headers["Content-Disposition"]
@@ -178,16 +174,32 @@ def test_item_page_shows_the_label_and_what_the_barcode_holds(signed_in):
     item = add_item(signed_in)
     html = signed_in.get(f"/items/{item}").get_data(as_text=True)
     assert f'src="/labels/item/{item}.png"' in html
-    assert f'href="/labels/item/{item}.png?download=1"' in html
-    assert "rotate=cw&amp;download=1" in html or "rotate=cw&download=1" in html
-    assert "The barcode holds 202612010001" in html
+    assert "rotate" not in html and "turned" not in html.lower()
 
 
 def test_component_page_shows_its_label(signed_in):
     comp = add_component(signed_in)
     html = signed_in.get(f"/stock/{comp}").get_data(as_text=True)
     assert f'src="/labels/component/{comp}.png"' in html
-    assert "The barcode holds C-0001" in html
+    assert "rotate" not in html and "turned" not in html.lower()
+
+
+def label_box(html):
+    """What is inside the Label panel: everything after its heading, up to the panel's end."""
+    return html.split("<h2>Label</h2>", 1)[1].split("</section>", 1)[0]
+
+
+def test_the_label_box_holds_only_the_picture(signed_in):
+    import re
+
+    item = add_item(signed_in)
+    comp = add_component(signed_in)
+    for url, src in ((f"/items/{item}", f"/labels/item/{item}.png"),
+                     (f"/stock/{comp}", f"/labels/component/{comp}.png")):  # fmt: skip
+        inside = label_box(signed_in.get(url).get_data(as_text=True))
+        assert re.sub(r"\s+", " ", inside).strip().startswith(f'<p><img class="label" src="{src}"')
+        assert "<a " not in inside and "<small" not in inside and "download" not in inside
+        assert re.sub(r"<[^>]+>", "", inside).strip() == ""  # no words at all, only the picture
 
 
 def test_the_old_base_url_setting_is_ignored_and_does_not_stop_the_app(tmp_path, monkeypatch):

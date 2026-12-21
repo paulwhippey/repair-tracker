@@ -117,8 +117,8 @@ def test_download_links_stay_in_the_same_tab(signed_in):
     item, doc = set_up_item_with_everything(signed_in)
     downloads = [a for a in anchors(page(signed_in, f"/documents/{doc}")) if "download=1" in a[0]]
     assert downloads and not any(in_new_tab(a[1]) for a in downloads)
-    labels = [a for a in anchors(page(signed_in, f"/items/{item}")) if "/labels/" in a[0]]
-    assert len(labels) == 3 and not any(in_new_tab(a[1]) for a in labels)
+    # The label box has no links at all now, only the picture.
+    assert [a for a in anchors(page(signed_in, f"/items/{item}")) if "/labels/" in a[0]] == []
 
 
 def test_navigation_and_other_links_stay_in_the_same_tab(signed_in):
