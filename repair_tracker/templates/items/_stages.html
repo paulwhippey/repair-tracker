@@ -1,5 +1,4 @@
-{# The stage bar. It only shows where the item is. Changing status is done with the drop-down
-   below it. Needs: bar (from stages.build). #}
+{# Stage bar (display only). #}
 <section class="process" aria-label="Where this item is in the repair">
 <ol class="stages{% if bar.stopped %} stopped{% endif %}">
   {% for st in bar.stages %}

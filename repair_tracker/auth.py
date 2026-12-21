@@ -6,47 +6,52 @@ from urllib.parse import urlparse
 from flask import (
     Blueprint,
     flash,
-    g,
     redirect,
     render_template,
     request,
     session,
     url_for,
 )
+from flask import (
+    g as request_state,
+)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import activity
 from .db import get_db
 
-bp = Blueprint("auth", __name__)
+blueprint = Blueprint("auth", __name__)
 
+# Failed sign-ins allowed within LOCKOUT_MINUTES before the name is locked.
 MAX_FAILURES = 5
 LOCKOUT_MINUTES = 15
-# A real hash to check against when the username does not exist. Without it, an unknown user
-# would be answered faster than a known one, which would reveal which usernames exist.
+# Checked when the username is unknown, so the reply takes as long as for a known user.
 _DUMMY_HASH = generate_password_hash("not-a-real-password")
 
 
-@bp.before_app_request
+@blueprint.before_app_request
 def load_logged_in_user():
+    """Set g.user from the session before each request. Clear a session for a deleted user."""
     user_id = session.get("user_id")
-    g.user = None
+    request_state.user = None
     if user_id is not None:
-        g.user = (
+        request_state.user = (
             get_db().execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
         )
-        if g.user is None:
+        if request_state.user is None:
             session.clear()
 
 
 def require_login():
-    """Send a visitor who is not signed in to the login page. Returns None if they are."""
-    if g.user is None:
+    """Redirect a visitor who is not signed in to the login page, otherwise return None."""
+    if request_state.user is None:
         return redirect(url_for("auth.login", next=request.path))
     return None
 
 
 def login_required(view):
+    """Wrap a view so only signed-in people can use it."""
+
     @functools.wraps(view)
     def wrapped(**kwargs):
         return require_login() or view(**kwargs)
@@ -55,6 +60,7 @@ def login_required(view):
 
 
 def _is_locked(db, username: str) -> bool:
+    """Say whether this name has had MAX_FAILURES failed sign-ins in the last LOCKOUT_MINUTES."""
     row = db.execute(
         "SELECT COUNT(*) AS n FROM login_failures WHERE username = ?"
         " AND attempted_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
@@ -64,8 +70,9 @@ def _is_locked(db, username: str) -> bool:
 
 
 def _record_failure(db, username: str) -> None:
+    """Record one failed sign-in for this name. The caller commits."""
     db.execute("INSERT INTO login_failures (username) VALUES (?)", (username,))
-    # Keep the table small by removing failures more than a day old.
+    # Drop failures more than a day old.
     db.execute(
         "DELETE FROM login_failures"
         " WHERE attempted_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')"
@@ -73,12 +80,8 @@ def _record_failure(db, username: str) -> None:
 
 
 def _safe_next(target: str | None) -> str:
-    """Where to go after signing in.
-
-    That is the page the person was trying to reach, if it is a page on this site, and
-    otherwise the Items list. A redirect to another site is never followed. The home page
-    ("/") counts as "no particular page", because being sent to sign in from the bare address
-    should still end at the Items list.
+    """Return where to go after sign-in: the wanted page if it is on this site, else the Items list.
+    Other sites and the home page ("/") go to the Items list.
     """
     landing = url_for("items.list_items")
     if not target:
@@ -91,12 +94,13 @@ def _safe_next(target: str | None) -> str:
     return target
 
 
-@bp.route("/login", methods=("GET", "POST"))
+@blueprint.route("/login", methods=("GET", "POST"))
 def login():
+    """GET /login: show the form. POST /login: sign in, or reply 429 if the name is locked."""
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        # Failures are tracked by lower-case name, trimmed so junk input cannot bloat the table.
+        # Lower-case and cut short so odd input cannot bloat the table.
         key = username.lower()[:64]
         db = get_db()
 
@@ -107,6 +111,7 @@ def login():
         user = db.execute(
             "SELECT id, username, password_hash FROM users WHERE username = ?", (username,)
         ).fetchone()
+        # Check a hash even for an unknown user, so timing does not reveal usernames.
         password_ok = check_password_hash(user["password_hash"] if user else _DUMMY_HASH, password)
 
         if user is None or not password_ok:
@@ -116,7 +121,7 @@ def login():
             return render_template("login.html"), 200
 
         db.execute("DELETE FROM login_failures WHERE username = ?", (key,))
-        # Start a fresh session on login so nothing from before it carries over.
+        # Fresh session, so nothing from before sign-in carries over.
         session.clear()
         session["user_id"] = user["id"]
         session.permanent = True
@@ -127,11 +132,12 @@ def login():
     return render_template("login.html")
 
 
-@bp.route("/logout", methods=("POST",))
+@blueprint.route("/logout", methods=("POST",))
 def logout():
-    if g.user is not None:
+    """POST /logout: end the session and go to the login page. POST only, so a link cannot do it."""
+    if request_state.user is not None:
         db = get_db()
-        activity.record(db, g.user["id"], "logout")
+        activity.record(db, request_state.user["id"], "logout")
         db.commit()
     session.clear()
     return redirect(url_for("auth.login"))

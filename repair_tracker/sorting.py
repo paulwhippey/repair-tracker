@@ -1,13 +1,6 @@
-"""Sorting a list by the column heading a person clicked.
-
-The sort is chosen from a fixed list of columns defined in the code. What arrives in the web
-address is only ever looked up in that list, and is never placed in a query, so an altered
-address cannot change what the database is asked.
-
-The rows are sorted here in Python, not in SQL, for three reasons. Profit is worked out by one
-function used everywhere, and copying it into SQL would give two calculations that could
-drift apart. Text can be sorted ignoring accents as well as case, which SQLite's NOCASE
-cannot do. And the lists are small, so it costs nothing noticeable.
+"""Sorts lists by the column heading a person clicked.
+The address is only looked up in a fixed list of columns, never put in a query.
+Rows are sorted in Python so profit and accent-free text sorting work as on the pages.
 """
 
 import unicodedata
@@ -21,34 +14,31 @@ _ARIA = {ASC: "ascending", DESC: "descending"}
 
 
 class SortError(ValueError):
-    """The address asked for a sort that does not exist."""
+    """Raised when the address asks for a sort that does not exist."""
 
 
 @dataclass(frozen=True)
 class Column:
+    """One sortable column: address key, heading and how to get a row's sort value."""
+
     key: str  # what appears in the address, such as "make"
     label: str  # the heading
-    # What to sort by for one row. None means "nothing here", and those rows go last.
+    # Sort value for one row. None means nothing here; those rows go last.
     value: Callable[[Mapping], object]
 
 
 def text_key(text) -> str | None:
-    """Text to sort by, ignoring case, accents and surrounding spaces. Blank counts as nothing.
-
-    Accents are removed because otherwise a letter such as e with an acute accent sorts after
-    z, since it comes later in the character table, and "\u00c9clair" would come after
-    "Zebra". After this, "Zoe" and "Zo\u00eb" sort together.
-    """
+    """Return text to sort by, ignoring case, accents and outer spaces. Blank gives None."""
     decomposed = unicodedata.normalize("NFKD", (text or "").strip())
-    cleaned = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+    cleaned = "".join(
+        character for character in decomposed if not unicodedata.combining(character)
+    ).casefold()
     return cleaned or None
 
 
 def parse(args: Mapping, columns: Sequence[Column], default_key: str, default_dir: str):
     """Read ?sort=...&dir=... from the address. Returns (column, direction).
-
-    Raises SortError for a column that is not in the list or a direction that is not asc or
-    desc. A missing value means the default.
+    Missing values use the defaults. Raises SortError for an unknown column or direction.
     """
     by_key = {column.key: column for column in columns}
     key = args.get("sort", default_key)
@@ -61,11 +51,8 @@ def parse(args: Mapping, columns: Sequence[Column], default_key: str, default_di
 
 
 def sort_rows(rows: Sequence, column: Column, direction: str) -> list:
-    """Sort rows by a column. The rows should already be in the order wanted for ties.
-
-    Python's sort keeps equal rows in the order they came in, even when reversed, so ties
-    stay in that order whichever way the column is sorted. Rows with nothing in the column go
-    last in both directions, so a list sorted by date sold always starts with sold items.
+    """Sort rows by a column. Ties keep their incoming order, in both directions.
+    Rows with nothing in the column go last either way.
     """
     present = [row for row in rows if column.value(row) is not None]
     missing = [row for row in rows if column.value(row) is None]
@@ -80,10 +67,8 @@ def headings(
     make_url: Callable[..., str],
     preserved: Mapping | None = None,
 ) -> list[dict]:
-    """What each heading needs: its label, the address a click goes to, and its arrow.
-
-    Clicking a column that is not the current one sorts ascending. Clicking the current one
-    reverses it. `preserved` carries filters, such as the status, through the click.
+    """Build each heading: label, click address and arrow.
+    Clicking a new column sorts ascending; the current one reverses. `preserved` keeps filters.
     """
     result = []
     for column in columns:

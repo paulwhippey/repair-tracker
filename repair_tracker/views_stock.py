@@ -1,28 +1,33 @@
-"""Web pages for component stock."""
+"""Pages for component stock."""
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import g as request_state
 
 from . import auth, documents, listing, removal, sorting, stock, views_labels
 from .db import get_db
 from .money import parse_pounds
 
-bp = Blueprint("stock", __name__, url_prefix="/stock")
+blueprint = Blueprint("stock", __name__, url_prefix="/stock")
 
 
-@bp.before_request
+@blueprint.before_request
 def _require_login():
+    """Send anyone not logged in to the login page."""
     return auth.require_login()
 
 
 def _get_component_or_404(component_id: int):
+    """Return the component, or give a 404 if it does not exist."""
     component = stock.get_component(get_db(), component_id)
     if component is None:
         abort(404)
     return component
 
 
-@bp.route("")
+@blueprint.route("")
 def list_stock():
+    """GET /stock: list components, sorted by ?sort= and ?dir=. ?low=1 shows only low stock."""
+    # Low means at or below the reorder level.
     low_only = request.args.get("low") == "1"
     try:
         column, direction = sorting.parse(
@@ -46,13 +51,14 @@ def list_stock():
     )
 
 
-@bp.route("/new", methods=("GET", "POST"))
+@blueprint.route("/new", methods=("GET", "POST"))
 def new_component():
+    """GET /stock/new: show the form. POST: add a component."""
     if request.method == "POST":
         values, errors = stock.validate_component_form(request.form, creating=True)
         if not errors:
             try:
-                component_id = stock.create_component(get_db(), g.user["id"], values)
+                component_id = stock.create_component(get_db(), request_state.user["id"], values)
             except ValueError as error:
                 errors["part_number"] = str(error)
             else:
@@ -70,8 +76,9 @@ def new_component():
     )
 
 
-@bp.route("/<int:component_id>")
+@blueprint.route("/<int:component_id>")
 def show_component(component_id: int):
+    """GET /stock/<id>: show one component, its movements, linked documents and label."""
     component = _get_component_or_404(component_id)
     return render_template(
         "stock/detail.html",
@@ -85,19 +92,21 @@ def show_component(component_id: int):
     )
 
 
-@bp.route("/<int:component_id>/delete", methods=("GET", "POST"))
+@blueprint.route("/<int:component_id>/delete", methods=("GET", "POST"))
 def delete_component(component_id: int):
+    """GET /stock/<id>/delete: ask to confirm. POST: delete the component."""
     component = _get_component_or_404(component_id)
     here = url_for("stock.show_component", component_id=component_id)
     code = stock.component_code(component_id)
     if request.method == "POST":
         try:
-            removal.delete_component(get_db(), g.user["id"], component_id)
+            removal.delete_component(get_db(), request_state.user["id"], component_id)
         except ValueError as problem:
             flash(str(problem), "error")
             return redirect(here)
         flash(f"Deleted {code} {component['part_number']}.", "success")
         return redirect(url_for("stock.list_stock"))
+    # blocked is why it cannot be deleted (used on a repair), or None.
     blocked = removal.component_blocker(get_db(), component_id)
     impact = removal.component_impact(get_db(), component_id)
     lines = [
@@ -120,14 +129,15 @@ def delete_component(component_id: int):
     )
 
 
-@bp.route("/<int:component_id>/edit", methods=("GET", "POST"))
+@blueprint.route("/<int:component_id>/edit", methods=("GET", "POST"))
 def edit_component(component_id: int):
+    """GET /stock/<id>/edit: show the form. POST: save changes."""
     component = _get_component_or_404(component_id)
     if request.method == "POST":
         values, errors = stock.validate_component_form(request.form, creating=False)
         if not errors:
             try:
-                stock.update_component(get_db(), g.user["id"], component_id, values)
+                stock.update_component(get_db(), request_state.user["id"], component_id, values)
             except ValueError as error:
                 errors["part_number"] = str(error)
             else:
@@ -139,20 +149,28 @@ def edit_component(component_id: int):
             ),
             400,
         )
+    # Quantity and cost are not edited here, so every change goes through receive or adjust.
     form = {key: component[key] for key in ("part_number", "description", "package", "location")}
     form["min_quantity"] = str(component["min_quantity"])
     return render_template("stock/form.html", form=form, errors={}, component=component)
 
 
-@bp.route("/<int:component_id>/receive", methods=("POST",))
+@blueprint.route("/<int:component_id>/receive", methods=("POST",))
 def receive(component_id: int):
-    _get_component_or_404(component_id)
+    """POST /stock/<id>/receive: add bought stock, then go back to the component."""
+    _get_component_or_404(component_id)  # 404 if it does not exist
     db = get_db()
     try:
         quantity = stock.parse_quantity(request.form.get("quantity", ""), minimum=1)
+        # The form takes pounds. Converted to pence. Blank means 0.
         unit_cost = parse_pounds(request.form.get("unit_cost", "") or "0")
         stock.receive(
-            db, g.user["id"], component_id, quantity, unit_cost, request.form.get("note", "")
+            db,
+            request_state.user["id"],
+            component_id,
+            quantity,
+            unit_cost,
+            request.form.get("note", ""),
         )
     except ValueError as error:
         flash(str(error), "error")
@@ -161,12 +179,20 @@ def receive(component_id: int):
     return redirect(url_for("stock.show_component", component_id=component_id))
 
 
-@bp.route("/<int:component_id>/adjust", methods=("POST",))
+@blueprint.route("/<int:component_id>/adjust", methods=("POST",))
 def adjust(component_id: int):
+    """POST /stock/<id>/adjust: set stock to the counted quantity, then go back."""
     _get_component_or_404(component_id)
     try:
+        # The person enters the count. stock.adjust works out the change.
         counted = stock.parse_quantity(request.form.get("counted", ""), "counted quantity")
-        stock.adjust(get_db(), g.user["id"], component_id, counted, request.form.get("reason", ""))
+        stock.adjust(
+            get_db(),
+            request_state.user["id"],
+            component_id,
+            counted,
+            request.form.get("reason", ""),
+        )
     except ValueError as error:
         flash(str(error), "error")
     else:

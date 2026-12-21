@@ -1,8 +1,4 @@
-"""The logo on the sign-in page.
-
-There is at most one. It is processed by `images.make_logo` before it is stored, and kept in
-the database so a backup holds it.
-"""
+"""Stores the sign-in page logo and the favicon in the database (one of each at most)."""
 
 import hashlib
 import sqlite3
@@ -12,15 +8,16 @@ from .db import write_transaction
 
 
 def get_logo(db: sqlite3.Connection):
-    """The stored logo row (logo, width, height, sha256, updated_at), or None if there is none."""
+    """Return the logo row (logo, width, height, sha256, updated_at), or None if none."""
     return db.execute(
         "SELECT logo, width, height, sha256, updated_at FROM branding WHERE id = 1"
     ).fetchone()
 
 
 def set_logo(db: sqlite3.Connection, user_id: int, data: bytes) -> None:
-    """Replace the logo with the uploaded picture. Raises images.LogoError, changing nothing."""
+    """Replace the logo with the uploaded picture. Raises images.LogoError and changes nothing."""
     png, width, height = images.make_logo(data)
+    # Only row id 1 exists, so the upsert replaces the old logo.
     with write_transaction(db):
         db.execute(
             "INSERT INTO branding (id, logo, width, height, sha256, updated_by)"
@@ -35,7 +32,7 @@ def set_logo(db: sqlite3.Connection, user_id: int, data: bytes) -> None:
 
 
 def remove_logo(db: sqlite3.Connection, user_id: int) -> bool:
-    """Remove the logo. Returns False if there was none."""
+    """Delete the logo. Return False if there was none."""
     with write_transaction(db):
         removed = db.execute("DELETE FROM branding WHERE id = 1").rowcount == 1
         if removed:
@@ -44,20 +41,22 @@ def remove_logo(db: sqlite3.Connection, user_id: int) -> bool:
 
 
 def get_favicon(db: sqlite3.Connection):
-    """The stored favicon row (ico, png, sha256, updated_at), or None if there is none."""
+    """Return the favicon row (ico, png, sha256, updated_at), or None if none."""
     return db.execute("SELECT ico, png, sha256, updated_at FROM favicon WHERE id = 1").fetchone()
 
 
 def favicon_hash(db: sqlite3.Connection) -> str | None:
-    """Just the favicon's hash, which is all a page needs to link to it."""
+    """Return the favicon hash, or None if there is no favicon."""
     row = db.execute("SELECT sha256 FROM favicon WHERE id = 1").fetchone()
     return row["sha256"] if row else None
 
 
 def set_favicon(db: sqlite3.Connection, user_id: int, data: bytes) -> None:
-    """Replace the favicon with one made from the uploaded PNG. Raises images.LogoError,
-    changing nothing."""
+    """Replace the favicon with one made from the uploaded PNG.
+    Raises images.LogoError and changes nothing.
+    """
     ico, png = images.make_favicon(data)
+    # Only row id 1 exists. The hash covers both images, so browsers refetch on any change.
     with write_transaction(db):
         db.execute(
             "INSERT INTO favicon (id, ico, png, sha256, updated_by) VALUES (1, ?, ?, ?, ?)"
@@ -70,7 +69,7 @@ def set_favicon(db: sqlite3.Connection, user_id: int, data: bytes) -> None:
 
 
 def remove_favicon(db: sqlite3.Connection, user_id: int) -> bool:
-    """Remove the favicon. Returns False if there was none."""
+    """Delete the favicon. Return False if there was none."""
     with write_transaction(db):
         removed = db.execute("DELETE FROM favicon WHERE id = 1").rowcount == 1
         if removed:

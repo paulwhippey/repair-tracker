@@ -19,11 +19,7 @@ from .db import get_db
 )
 @with_appcontext
 def create_user_command(username: str, password_stdin: bool) -> None:
-    """Create a user account.
-
-    The password is never given on the command line, where it would show in the process list
-    and the shell history. It is asked for, or piped in with --password-stdin.
-    """
+    """Create a user account. The password is asked for, or piped in with --password-stdin."""
     if password_stdin:
         password = sys.stdin.readline().rstrip("\r\n")
     else:
@@ -38,7 +34,7 @@ def create_user_command(username: str, password_stdin: bool) -> None:
 @click.command("check-stock")
 @with_appcontext
 def check_stock_command() -> None:
-    """Check that the stock figures agree with the stock movements and the parts used."""
+    """Check the stock figures against the stock movements and parts used."""
     problems = stock.check_consistency(get_db())
     if problems:
         for problem in problems:
@@ -50,7 +46,7 @@ def check_stock_command() -> None:
 @click.command("check-history")
 @with_appcontext
 def check_history_command() -> None:
-    """Check that every item's status history agrees with its status and with the flow."""
+    """Check each item's status history against its status and the allowed flow."""
     problems = history.check_consistency(get_db())
     if problems:
         for problem in problems:
@@ -62,7 +58,7 @@ def check_history_command() -> None:
 @click.command("reindex-search")
 @with_appcontext
 def reindex_search_command() -> None:
-    """Rebuild the search tables from the real data. Use it if search ever seems out of step."""
+    """Rebuild the search tables from the real data, if search looks wrong."""
     search.rebuild_index(get_db())
     click.echo("Search index rebuilt.")
 
@@ -75,7 +71,9 @@ def reindex_search_command() -> None:
 )
 @with_appcontext
 def host_status_command(check: bool) -> None:
-    """Show disk, memory, load, temperature, updates and backups for this host."""
+    """Show disk, memory, load, temperature, updates and backups for this host.
+    With --check, exit 1 if anything is at warning or problem level.
+    """
     report = hoststatus.collect(hoststatus.Sources.from_config(current_app.config))
     for section in report.sections:
         if not section.lines:
@@ -110,12 +108,11 @@ def host_status_command(check: bool) -> None:
 def delete_item_command(
     code: str, username: str, yes: bool, dry_run: bool, keep_stock: bool
 ) -> None:
-    """Delete an item and its repair log, photos, status history and parts used.
-
-    CODE is the item's R- code (R-0007) or its 12 digit Item ID. The web app cannot delete
-    items. This is for items made by mistake. Make a backup first: this cannot be undone.
+    """Delete an item and its log, photos, history and parts used. This cannot be undone.
+    CODE is the R- code (R-0007) or the 12 digit Item ID. Back up first.
     """
     db = get_db()
+    # Match usernames ignoring case, as sign in does.
     user = db.execute(
         "SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)
     ).fetchone()
@@ -146,6 +143,7 @@ def delete_item_command(
     if dry_run:
         click.echo("Dry run: nothing was deleted.")
         return
+    # Typing the Item ID back guards against deleting the wrong item.
     if not yes:
         click.echo("This cannot be undone. Make a backup first if you are not sure.")
         answer = click.prompt(f"Type the Item ID {item['item_ref']} to delete it", default="")
@@ -156,12 +154,13 @@ def delete_item_command(
     except ValueError as error:
         raise click.ClickException(str(error)) from None
     removed = 0
-    for sha, ext in orphans:
+    # Remove files that no other photo record uses.
+    for sha256, extension in orphans:
         upload_dir = current_app.config["UPLOAD_DIR"]
-        # The thumbnail goes too, and does not count as a photo file.
-        images.thumb_path(upload_dir, sha).unlink(missing_ok=True)
+        # The thumbnail goes too but is not counted.
+        images.thumb_path(upload_dir, sha256).unlink(missing_ok=True)
         try:
-            images.path_for(upload_dir, sha, ext).unlink()
+            images.path_for(upload_dir, sha256, extension).unlink()
             removed += 1
         except FileNotFoundError:
             pass
@@ -171,6 +170,7 @@ def delete_item_command(
 
 
 def init_app(app: Flask) -> None:
+    """Add the command line tools to the app's `flask` command."""
     app.cli.add_command(create_user_command)
     app.cli.add_command(check_stock_command)
     app.cli.add_command(check_history_command)

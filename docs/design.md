@@ -337,6 +337,13 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - Checked by hand: labels printed on the P21 scan correctly with the real scanner and are not clipped.
 
 ## 9. Code layout
+### Reading the code
+The README promises code that is clear and readable, and `tests/test_code_readability.py` holds the code to it, so a new function that breaks these rules fails the build.
+- Every module, class, function and method has a short docstring: one line saying what it does, and at most four lines in all (for example, what a returned tuple holds). A function inside another function gets a `#` line instead.
+- Comments are one line, and only where the reason is not obvious: a lock, a limit, a safety check, or a unit such as pence.
+- Names are words. Nothing is shorter than three characters, apart from `_`, `db` (a database connection) and `OK` (a status level). A colour is `red`, `green` and `blue`, not `r`, `g` and `b`.
+- Flask's per-request storage object, which its documentation calls `g`, is imported as `request_state`. The signed-in person is `request_state.user` in Python and `current_user` in the templates. A blueprint is called `blueprint`.
+- Templates start with a comment saying what page they are and what they expect, and `style.css` is in headed sections.
 
 | File | Job |
 |---|---|

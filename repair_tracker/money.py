@@ -1,4 +1,4 @@
-"""Money as whole pence. Floating point numbers cannot hold 0.10 exactly, so they are never used."""
+"""Money as whole pence (integers), never floats."""
 
 import re
 
@@ -7,7 +7,7 @@ _AMOUNT = re.compile(r"^(\d+)(?:\.(\d{1,2}))?$")
 
 
 def parse_pounds(text: str) -> int:
-    """Turn what a person typed, such as '12.50' or '£1,200', into pence. Raises ValueError."""
+    """Turn typed text such as '12.50' or '£1,200' into pence. Raises ValueError if invalid."""
     cleaned = text.strip().replace("£", "").replace(",", "").strip()
     match = _AMOUNT.match(cleaned)
     if match is None:
@@ -20,11 +20,12 @@ def parse_pounds(text: str) -> int:
 
 
 def format_pence(pence: int) -> str:
+    """Show pence as pounds, e.g. 1250 as '£12.50' and -5 as '-£0.05'."""
     pounds, rest = divmod(abs(pence), 100)
     return f"{'-' if pence < 0 else ''}£{pounds:,}.{rest:02d}"
 
 
 def pence_to_input(pence: int) -> str:
-    """Plain 12.50 text, with no currency sign, for a form field or a spreadsheet."""
+    """Show pence as plain '12.50' (no £ sign), for form fields and CSV."""
     pounds, rest = divmod(abs(pence), 100)
     return f"{'-' if pence < 0 else ''}{pounds}.{rest:02d}"

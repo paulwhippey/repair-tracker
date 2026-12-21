@@ -1,12 +1,5 @@
-"""A snapshot of how the host is doing: disk, memory, load, temperature, updates and backups.
-
-Nothing here knows about the web. `collect` reads a few files under /proc, /sys and /run and
-asks the disk for its sizes, and returns plain data that a page, the warning banner and a
-command line tool all show. Every reader takes its folder from `Sources`, and the parsers take
-text, so tests can feed in sample files. A reader that cannot find its file (on a Mac, where
-there is no /proc) returns nothing, and the page says "not available" for that line.
-
-It needs no special permissions, so it runs inside the app's sandbox. Reading is all it does.
+"""Reads how the host is doing: disk, memory, load, temperature, updates and backups.
+Read-only and nothing to do with the web. Missing files give "not available", not errors.
 """
 
 import json
@@ -32,7 +25,7 @@ TEMPERATURE_ERROR = 95
 
 @dataclass(frozen=True)
 class Sources:
-    """Where to look. The defaults are the real host. Tests point them at sample files."""
+    """Where to read host data from. Defaults are the real host; tests use sample files."""
 
     data_dir: Path
     upload_dir: Path
@@ -51,11 +44,12 @@ class Sources:
 
     @property
     def smart_path(self) -> Path:
+        """Return the disk health file: the configured one, or the data folder's own."""
         return self.smart_file or self.data_dir / smart.FILE_NAME
 
     @classmethod
     def from_config(cls, config) -> "Sources":
-        """Build from a Flask app's config. Settings that are not given keep the defaults."""
+        """Build from the Flask app config. Missing settings keep their defaults."""
         defaults = {
             "proc": "HOST_PROC_DIR",
             "sys": "HOST_SYS_DIR",
@@ -79,6 +73,8 @@ class Sources:
 
 @dataclass(frozen=True)
 class Line:
+    """One row on the Host page: label, value, level and optional detail."""
+
     label: str
     value: str
     level: str = INFO
@@ -88,22 +84,27 @@ class Line:
 
     @property
     def word(self) -> str:
+        """Return the level as a word, such as "Warning". Empty for plain information."""
         return LEVEL_WORDS[self.level]
 
 
 @dataclass(frozen=True)
 class Section:
+    """A titled group of lines on the Host page."""
+
     title: str
     lines: list[Line] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class Report:
+    """Everything the Host page shows: when it was read, and its sections."""
+
     collected_at: str
     sections: list[Section]
 
     def problems(self, banner_only: bool = False) -> list[Line]:
-        """Every line at warning or problem level."""
+        """Return every line at warning or problem level."""
         return [
             line
             for section in self.sections
@@ -116,7 +117,7 @@ class Report:
 
 
 def human_bytes(count: float) -> str:
-    """12345678 as '11.8 MB'. Units go up in steps of 1024."""
+    """Show a byte count in words, e.g. 12345678 as '11.8 MB'."""
     size = float(count)
     if size < 1024:
         return f"{int(size)} B"
@@ -128,7 +129,7 @@ def human_bytes(count: float) -> str:
 
 
 def human_duration(seconds: float) -> str:
-    """'3 days, 4 hours', '2 hours, 5 minutes' or 'under a minute'."""
+    """Show seconds as words, e.g. '3 days, 4 hours' or 'under a minute'."""
     minutes = int(seconds // 60)
     days, minutes = divmod(minutes, 60 * 24)
     hours, minutes = divmod(minutes, 60)
@@ -144,6 +145,7 @@ def human_duration(seconds: float) -> str:
 
 
 def _percent(part: float, whole: float) -> int:
+    """Return `part` as a whole-number percentage of `whole`, or 0 if `whole` is 0."""
     return round(100 * part / whole) if whole else 0
 
 
@@ -151,7 +153,7 @@ def _percent(part: float, whole: float) -> int:
 
 
 def parse_meminfo(text: str) -> dict[str, int]:
-    """/proc/meminfo as {name: kilobytes}."""
+    """Read /proc/meminfo text into {name: kilobytes}."""
     found = {}
     for line in text.splitlines():
         match = re.match(r"^(\w+):\s+(\d+)", line)
@@ -161,6 +163,7 @@ def parse_meminfo(text: str) -> dict[str, int]:
 
 
 def parse_uptime(text: str) -> float | None:
+    """Read /proc/uptime text as seconds since start, or None if unreadable."""
     try:
         return float(text.split()[0])
     except (IndexError, ValueError):
@@ -168,6 +171,7 @@ def parse_uptime(text: str) -> float | None:
 
 
 def parse_loadavg(text: str) -> tuple[float, float, float] | None:
+    """Read /proc/loadavg text as the 1, 5 and 15 minute loads, or None if unreadable."""
     try:
         one, five, fifteen = (float(part) for part in text.split()[:3])
     except ValueError:
@@ -176,7 +180,7 @@ def parse_loadavg(text: str) -> tuple[float, float, float] | None:
 
 
 def parse_updates(text: str) -> tuple[int, int] | None:
-    """Ubuntu's updates-available file as (updates that can be applied, of which security)."""
+    """Read the updates file as (updates available, how many are security), or None."""
     pending = re.search(r"^(\d+) updates? can be applied", text, re.MULTILINE)
     if pending is None:
         return None
@@ -185,6 +189,7 @@ def parse_updates(text: str) -> tuple[int, int] | None:
 
 
 def parse_os_release(text: str) -> str | None:
+    """Read PRETTY_NAME from os-release, e.g. "Ubuntu 24.04 LTS", or None."""
     match = re.search(r'^PRETTY_NAME="?([^"\n]+)"?', text, re.MULTILINE)
     return match.group(1) if match else None
 
@@ -193,6 +198,7 @@ def parse_os_release(text: str) -> str | None:
 
 
 def _read(path: Path) -> str | None:
+    """Return a file's text, or None if it cannot be read."""
     try:
         return path.read_text(errors="replace")
     except OSError:
@@ -200,11 +206,12 @@ def _read(path: Path) -> str | None:
 
 
 def read_temperatures(sys_dir: Path) -> list[tuple[str, float]]:
-    """The thermal zones as (name, degrees Celsius), hottest first."""
+    """Read the thermal zones as (name, degrees Celsius), hottest first."""
     found = []
     for zone in sorted((sys_dir / "class" / "thermal").glob("thermal_zone*")):
         reading = _read(zone / "temp")
         try:
+            # The kernel reports thousandths of a degree.
             degrees = int((reading or "").strip()) / 1000
         except ValueError:
             continue
@@ -213,11 +220,7 @@ def read_temperatures(sys_dir: Path) -> list[tuple[str, float]]:
 
 
 def disk_usage(path: Path) -> tuple[int, int, int] | None:
-    """(total, used, free) in bytes for the disk holding path, or None if it cannot be read.
-
-    Used and free are the figures `df` shows, so used and free add up to the part of the disk
-    a normal user can fill, and the percentage matches `df`.
-    """
+    """Return (total, used, free) bytes for the disk holding `path`, or None if unreadable."""
     try:
         total, used, free = shutil.disk_usage(path)
         return total, used, free
@@ -226,7 +229,7 @@ def disk_usage(path: Path) -> tuple[int, int, int] | None:
 
 
 def folder_size(path: Path) -> tuple[int, int]:
-    """(bytes, files) under a folder. A folder or file that cannot be read counts as nothing."""
+    """Return (bytes, file count) under a folder. Unreadable items count as nothing."""
     total = files = 0
     stack = [path]
     while stack:
@@ -235,6 +238,7 @@ def folder_size(path: Path) -> tuple[int, int]:
             with os.scandir(current) as entries:
                 for entry in entries:
                     try:
+                        # Links are not followed, so a loop of links cannot run for ever.
                         if entry.is_dir(follow_symlinks=False):
                             stack.append(Path(entry.path))
                         elif entry.is_file(follow_symlinks=False):
@@ -248,6 +252,7 @@ def folder_size(path: Path) -> tuple[int, int]:
 
 
 def level_for_percent(percent: int, warn: int, error: int) -> str:
+    """Return "error" at or above `error`, "warn" at or above `warn`, else "ok"."""
     if percent >= error:
         return ERROR
     return WARN if percent >= warn else OK
@@ -256,30 +261,33 @@ def level_for_percent(percent: int, warn: int, error: int) -> str:
 # --- the lines ------------------------------------------------------------------------
 
 
-def _disk_line(label: str, path: Path, src: Sources, detail: str = "") -> Line:
+def _disk_line(label: str, path: Path, sources: Sources, detail: str = "") -> Line:
+    """Build the line showing how full the disk holding `path` is."""
     usage = disk_usage(path)
     if usage is None:
         return Line(label, "Not available", INFO, detail="Could not read the disk.")
     total, used, free = usage
     percent = _percent(used, used + free)
-    level = level_for_percent(percent, src.disk_warn, src.disk_error)
+    level = level_for_percent(percent, sources.disk_warn, sources.disk_error)
     value = f"{percent}% used, {human_bytes(free)} free of {human_bytes(total)}"
     return Line(label, value, level, detail)
 
 
-def _same_disk(a: Path, b: Path) -> bool:
+def _same_disk(first: Path, second: Path) -> bool:
+    """Return True if both paths are on the same disk. False if either is unreadable."""
     try:
-        return os.stat(a).st_dev == os.stat(b).st_dev
+        return os.stat(first).st_dev == os.stat(second).st_dev
     except OSError:
         return False
 
 
-def _disk_lines(src: Sources, backup_dir: Path | None) -> list[Line]:
+def _disk_lines(sources: Sources, backup_dir: Path | None) -> list[Line]:
+    """Build the disk lines, noting when backups share a disk with the data."""
     if backup_dir is None or not backup_dir.exists():
-        return [_disk_line("Disk holding the data", src.data_dir, src)]
-    if _same_disk(src.data_dir, backup_dir):
+        return [_disk_line("Disk holding the data", sources.data_dir, sources)]
+    if _same_disk(sources.data_dir, backup_dir):
         return [
-            _disk_line("Disk holding the data and backups", src.data_dir, src),
+            _disk_line("Disk holding the data and backups", sources.data_dir, sources),
             Line(
                 "Backups are on the same disk as the data",
                 "Yes",
@@ -289,17 +297,19 @@ def _disk_lines(src: Sources, backup_dir: Path | None) -> list[Line]:
             ),
         ]
     return [
-        _disk_line("Disk holding the data", src.data_dir, src),
-        _disk_line("Disk holding the backups", backup_dir, src),
+        _disk_line("Disk holding the data", sources.data_dir, sources),
+        _disk_line("Disk holding the backups", backup_dir, sources),
     ]
 
 
-def _memory_lines(src: Sources) -> list[Line]:
-    text = _read(src.proc / "meminfo")
+def _memory_lines(sources: Sources) -> list[Line]:
+    """Build the memory and swap lines. Memory is flagged when little is free."""
+    text = _read(sources.proc / "meminfo")
     info = parse_meminfo(text) if text else {}
     total, available = info.get("MemTotal"), info.get("MemAvailable")
     if not total or available is None:
         return [Line("Memory", "Not available", INFO)]
+    # /proc/meminfo is in kilobytes; multiply by 1024 for bytes.
     percent = _percent(available, total)
     level = (
         ERROR if percent <= MEMORY_ERROR_PERCENT else WARN if percent <= MEMORY_WARN_PERCENT else OK
@@ -321,8 +331,9 @@ def _memory_lines(src: Sources) -> list[Line]:
     return lines
 
 
-def _load_line(src: Sources) -> Line:
-    text = _read(src.proc / "loadavg")
+def _load_line(sources: Sources) -> Line:
+    """Build the line showing the load averages."""
+    text = _read(sources.proc / "loadavg")
     load = parse_loadavg(text) if text else None
     if load is None:
         return Line("Load", "Not available", INFO)
@@ -337,16 +348,18 @@ def _load_line(src: Sources) -> Line:
     )
 
 
-def _uptime_line(src: Sources) -> Line:
-    text = _read(src.proc / "uptime")
+def _uptime_line(sources: Sources) -> Line:
+    """Build the line showing how long the host has been running."""
+    text = _read(sources.proc / "uptime")
     seconds = parse_uptime(text) if text else None
     if seconds is None:
         return Line("Up for", "Not available", INFO)
     return Line("Up for", human_duration(seconds), INFO)
 
 
-def _temperature_line(src: Sources) -> Line:
-    zones = read_temperatures(src.sys)
+def _temperature_line(sources: Sources) -> Line:
+    """Build the line for the hottest sensor, flagged when too hot."""
+    zones = read_temperatures(sources.sys)
     if not zones:
         return Line("Temperature", "Not available", INFO)
     name, degrees = zones[0]
@@ -354,9 +367,10 @@ def _temperature_line(src: Sources) -> Line:
     return Line("Temperature", f"{degrees:.0f} \u00b0C", level, f"The hottest sensor ({name}).")
 
 
-def _update_lines(src: Sources) -> list[Line]:
+def _update_lines(sources: Sources) -> list[Line]:
+    """Build the lines for a pending restart and waiting updates."""
     lines = []
-    needs_reboot = (src.run / "reboot-required").exists()
+    needs_reboot = (sources.run / "reboot-required").exists()
     lines.append(
         Line(
             "Restart needed",
@@ -367,7 +381,7 @@ def _update_lines(src: Sources) -> list[Line]:
             else "",
         )
     )
-    path = src.update_notifier / "updates-available"
+    path = sources.update_notifier / "updates-available"
     text = _read(path)
     counts = parse_updates(text) if text else None
     if counts is None:
@@ -385,16 +399,19 @@ def _update_lines(src: Sources) -> list[Line]:
     return lines
 
 
-def _backup_lines(src: Sources, dest: Path | None, quick: bool) -> list[Line]:
+def _backup_lines(sources: Sources, dest: Path | None, quick: bool) -> list[Line]:
+    """Build the lines for the last backup and the backup folder.
+    `dest` is the backup folder or None. `quick` skips measuring it, which is slow.
+    """
     lines = []
-    message = backup.banner_message(src.backup_status_file, src.backup_stale_days)
+    message = backup.banner_message(sources.backup_status_file, sources.backup_stale_days)
     try:
-        status = json.loads(src.backup_status_file.read_text())
+        status = json.loads(sources.backup_status_file.read_text())
         when = datetime.strptime(status["when"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         text = f"{when.strftime('%d %b %Y, %H:%M')} UTC: {status.get('message', '')}"
     except (OSError, ValueError, KeyError, TypeError):
         text = "No backup status has been written yet."
-    # The backup problem already has its own banner, so it is not repeated in the host one.
+    # Backups have their own banner, so not repeated in the host one.
     lines.append(Line("Last backup", text, ERROR if message else OK, message or "", banner=False))
     if dest is None:
         lines.append(Line("Backup folder", "Not known until the next backup", INFO))
@@ -412,10 +429,9 @@ def _backup_lines(src: Sources, dest: Path | None, quick: bool) -> list[Line]:
     return lines
 
 
-def _smart_lines(src: Sources, now: datetime) -> list[Line]:
-    """One line for each disk the health check reported on. It is the health check's answer,
-    from when it last ran, and not asked for now."""
-    data = smart.load(src.smart_path)
+def _smart_lines(sources: Sources, now: datetime) -> list[Line]:
+    """Build one line per disk, from the last disk health check (not a fresh one)."""
+    data = smart.load(sources.smart_path)
     if data is None:
         return [
             Line(
@@ -454,12 +470,13 @@ def _smart_lines(src: Sources, now: datetime) -> list[Line]:
     return lines
 
 
-def _data_lines(src: Sources) -> list[Line]:
+def _data_lines(sources: Sources) -> list[Line]:
+    """Build the lines for the size of the database, photos and documents."""
     try:
-        database = human_bytes(src.database.stat().st_size)
+        database = human_bytes(sources.database.stat().st_size)
     except OSError:
         database = "Not available"
-    size, files = folder_size(src.upload_dir)
+    size, files = folder_size(sources.upload_dir)
     return [
         Line("Database", database, INFO),
         Line("Photos and documents", f"{human_bytes(size)} in {files} files", INFO),
@@ -469,28 +486,32 @@ def _data_lines(src: Sources) -> list[Line]:
 # --- putting it together --------------------------------------------------------------
 
 
-def collect(src: Sources, quick: bool = False, now: datetime | None = None) -> Report:
-    """Gather the report. quick=True skips the slow parts (walking the photo and backup
-    folders) for the banner that is worked out on every page."""
-    dest_text = backup.read_dest(src.data_dir)
+def collect(sources: Sources, quick: bool = False, now: datetime | None = None) -> Report:
+    """Gather the host report. quick=True skips the slow folder sizes, for the banner."""
+    dest_text = backup.read_dest(sources.data_dir)
     dest = Path(dest_text) if dest_text else None
 
-    host = [_uptime_line(src), *_memory_lines(src), _load_line(src), _temperature_line(src)]
-    release = _read(src.os_release)
+    host = [
+        _uptime_line(sources),
+        *_memory_lines(sources),
+        _load_line(sources),
+        _temperature_line(sources),
+    ]
+    release = _read(sources.os_release)
     name = parse_os_release(release) if release else None
     if name and not quick:
         host.insert(0, Line("System", name, INFO))
 
     sections = [
-        Section("Disk", _disk_lines(src, dest)),
+        Section("Disk", _disk_lines(sources, dest)),
         Section("Host", host),
-        Section("Updates", [] if quick else _update_lines(src)),
-        Section("Backups", _backup_lines(src, dest, quick)),
-        Section("Disk health", _smart_lines(src, now or datetime.now(UTC))),
+        Section("Updates", [] if quick else _update_lines(sources)),
+        Section("Backups", _backup_lines(sources, dest, quick)),
+        Section("Disk health", _smart_lines(sources, now or datetime.now(UTC))),
     ]
     if quick:
-        # The banner needs the restart notice and nothing else from the updates section.
-        needs_reboot = (src.run / "reboot-required").exists()
+        # The banner only needs the restart notice from the updates section.
+        needs_reboot = (sources.run / "reboot-required").exists()
         sections[2] = Section(
             "Updates",
             [
@@ -502,13 +523,13 @@ def collect(src: Sources, quick: bool = False, now: datetime | None = None) -> R
             ],
         )
     else:
-        sections.append(Section("Data", _data_lines(src)))
+        sections.append(Section("Data", _data_lines(sources)))
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return Report(stamp, sections)
 
 
 def banner_text(report: Report) -> tuple[str, str] | None:
-    """The one-line warning for every page, and its level, or None if all is well."""
+    """Return (warning text, level) for the banner, or None if all is well."""
     problems = report.problems(banner_only=True)
     if not problems:
         return None

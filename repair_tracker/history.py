@@ -1,9 +1,4 @@
-"""The history of an item's statuses: every move, and when it happened.
-
-A row is written in the same transaction as every status change and when an item is made, so
-the history and the item's current status cannot disagree. `check_consistency` looks for
-cases where they do, for example after a database has been edited by hand.
-"""
+"""Records and checks each item's status history (every move and when it happened)."""
 
 import sqlite3
 
@@ -17,6 +12,9 @@ def record(
     to_status: str,
     user_id: int | None,
 ) -> None:
+    """Add a row to an item's status history. from_status is None for a new item.
+    Does not commit: the caller's transaction saves it.
+    """
     db.execute(
         "INSERT INTO status_changes (item_id, from_status, to_status, user_id) VALUES (?, ?, ?, ?)",
         (item_id, from_status, to_status, user_id),
@@ -24,7 +22,7 @@ def record(
 
 
 def list_changes(db: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
-    """The item's moves, oldest first."""
+    """Return the item's status moves, oldest first."""
     return db.execute(
         "SELECT status_changes.*, users.username FROM status_changes"
         " LEFT JOIN users ON users.id = status_changes.user_id"
@@ -34,7 +32,7 @@ def list_changes(db: sqlite3.Connection, item_id: int) -> list[sqlite3.Row]:
 
 
 def check_consistency(db: sqlite3.Connection) -> list[str]:
-    """Look for histories that do not add up. An empty list means everything agrees."""
+    """Return a message for each history that does not add up. Empty means all agree."""
     problems = []
     for item in db.execute("SELECT id, item_ref, status FROM items ORDER BY id"):
         label = f"{item['item_ref']} (R-{item['id']:04d})"

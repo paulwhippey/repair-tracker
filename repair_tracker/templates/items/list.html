@@ -1,5 +1,7 @@
 {% extends "base.html" %}
+{# Items list: GET /items. #}
 {% from "_sort.html" import sort_th %}
+{# Focus the header search box for scanning. #}
 {% set focus_search = true %}
 {% block title %}Items - Repair Tracker{% endblock %}
 {% block content %}
@@ -13,7 +15,6 @@
   {% endfor %}
 </p>
 <form class="inline item-filter" method="get" action="{{ url_for('items.list_items') }}" aria-label="Filter the items">
-  {# What is already chosen stays chosen when the filter is applied. #}
   {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
   {% if 'sort' in keep %}<input type="hidden" name="sort" value="{{ keep['sort'] }}"><input type="hidden" name="dir" value="{{ keep['dir'] }}">{% endif %}
   <label>Make

@@ -1,20 +1,5 @@
-"""Deleting an item and everything that hangs off it. For the command line only.
-
-The web app never deletes an item, because the repair log and the money records are meant to
-be permanent. This exists for the rare case of an item made by mistake, or a test item, and is
-run by an administrator with `repair-tracker-admin delete-item`.
-
-What happens to each thing that points at the item:
-
-- The repair log, status history, photo records and document links are deleted.
-- Parts used are deleted. By default the parts go back into stock, with a "returned" stock
-  movement, so the stock figures still add up. With keep_stock=True the stock is left alone,
-  for when the parts really were used up.
-- The stock movements that mention the item are kept, because stock history is never removed,
-  but they no longer point at the item.
-- The activity log is kept, and one more line records the deletion, who did it and who the
-  item was.
-- A photo file is deleted from disk only if no other photo record uses it.
+"""Deletes an item and its log, history, photo records and parts used. Command line only.
+Run with `repair-tracker-admin delete-item`. Stock movements and the activity log are kept.
 """
 
 import sqlite3
@@ -24,7 +9,7 @@ from .db import write_transaction
 
 
 def find_item(db: sqlite3.Connection, text: str):
-    """The item row for an R- code or a 12 digit Item ID. Raises ValueError with a message."""
+    """Return the item row for an R- code or 12 digit Item ID. Raises ValueError if none."""
     found = search.find_by_code(db, text)
     if found is None:
         raise ValueError(f"'{text.strip()}' is not an item code. Use R-0007 or a 12 digit Item ID.")
@@ -37,10 +22,11 @@ def find_item(db: sqlite3.Connection, text: str):
 
 
 def summary(db: sqlite3.Connection, item) -> dict:
-    """How many of each kind of thing would go with the item."""
+    """Count what deleting the item would remove, as a dict of counts."""
     item_id = item["id"]
 
     def count(sql: str) -> int:
+        # Run a query taking the item id and return its one number.
         return db.execute(sql, (item_id,)).fetchone()[0]
 
     return {
@@ -56,13 +42,9 @@ def summary(db: sqlite3.Connection, item) -> dict:
 def delete_item(
     db: sqlite3.Connection, user_id: int, item_id: int, keep_stock: bool = False
 ) -> list[tuple]:
-    """Delete the item and what hangs off it, all or nothing.
-
-    user_id is who is deleting it. It goes on the activity log and on the stock movements that
-    return the parts, since every stock movement must have a user.
-
-    Returns the (sha256, ext) of photo files that no other photo uses, which the caller can
-    now remove from disk. Raises ValueError if the item does not exist.
+    """Delete the item and what hangs off it, all or nothing. Raises ValueError if not found.
+    Parts go back into stock unless keep_stock is True. Returns the (sha256, ext) of photo
+    files no other photo uses, for the caller to remove from disk.
     """
     with write_transaction(db):
         item = items.get_item(db, item_id)
@@ -71,6 +53,7 @@ def delete_item(
         code = items.item_code(item_id)
         label = f"{code} ({item['item_ref']}) {item['make']} {item['model']}".strip()
 
+        # Return parts first: the totals come from the parts_used rows deleted below.
         if not keep_stock:
             for line in db.execute(
                 "SELECT component_id, SUM(qty) AS qty FROM parts_used"
@@ -90,10 +73,11 @@ def delete_item(
                     "returned",
                     note=f"Returned: {code} was deleted"[:200],
                 )
-        # The movements stay as history, but must not point at a row that is going.
+        # Keep the movements as history, but unlink them from the item.
         db.execute("UPDATE stock_movements SET item_id = NULL WHERE item_id = ?", (item_id,))
         db.execute("DELETE FROM parts_used WHERE item_id = ?", (item_id,))
 
+        # Read the photo files before their records go.
         photos = db.execute(
             "SELECT DISTINCT sha256, ext FROM photos WHERE item_id = ?", (item_id,)
         ).fetchall()
@@ -104,6 +88,7 @@ def delete_item(
         db.execute("DELETE FROM items WHERE id = ?", (item_id,))
         activity.record(db, user_id, "item_deleted", label)
 
+        # Only files no other photo record uses can be removed.
         return [
             (row["sha256"], row["ext"])
             for row in photos

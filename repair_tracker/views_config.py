@@ -9,29 +9,32 @@ from flask import (
     abort,
     current_app,
     flash,
-    g,
     redirect,
     render_template,
     request,
     url_for,
 )
+from flask import (
+    g as request_state,
+)
 
 from . import about, auth, branding, images, printer, settings, themes
 from .db import get_db
 
-bp = Blueprint("config", __name__, url_prefix="/config")
-# The logo is shown on the sign-in page, so it has to be reachable before anyone has signed in.
-# It is the only page in the app that is. It holds only the processed picture.
+blueprint = Blueprint("config", __name__, url_prefix="/config")
+# Logo and favicon routes that work without sign-in, as the sign-in page needs them.
 public = Blueprint("branding", __name__)
 
 
-@bp.before_request
+@blueprint.before_request
 def _require_login():
+    """Send people who are not signed in to the login page."""
     return auth.require_login()
 
 
-@bp.route("")
+@blueprint.route("")
 def show_config():
+    """GET /config: show the settings forms and the about information."""
     db = get_db()
     text = about.licence_text()
     address, density = settings.printer_config(db)
@@ -59,12 +62,12 @@ def show_config():
 
 
 def _certificate_file() -> Path:
+    """Return the path of the root certificate the installer put beside the database."""
     return Path(current_app.config["DATABASE"]).parent / "https" / "root.crt"
 
 
 def _certificate() -> bytes | None:
-    """The certificate of the authority that signed this host's HTTPS certificate, as the
-    installer copied it, or None. Only something that is plainly a certificate is returned."""
+    """Return the root certificate bytes, or None if missing or not plainly a certificate."""
     try:
         data = _certificate_file().read_bytes()
     except OSError:
@@ -78,8 +81,9 @@ def _certificate() -> bytes | None:
     return data
 
 
-@bp.route("/certificate")
+@blueprint.route("/certificate")
 def certificate():
+    """GET /config/certificate: download the root certificate, or 404 if there is none."""
     data = _certificate()
     if data is None:
         abort(404)
@@ -88,17 +92,17 @@ def certificate():
     return response
 
 
-@bp.route("/logo", methods=("POST",))
+@blueprint.route("/logo", methods=("POST",))
 def upload_logo():
+    """POST /config/logo: save the uploaded picture as the sign-in logo, then go back to Config."""
     upload = request.files.get("logo")
     if upload is None or not upload.filename:
         flash("Choose a picture to upload.", "error")
         return redirect(url_for("config.show_config"))
-    # One byte more than the limit is read, so an oversized file is noticed without holding
-    # all of it in memory.
+    # Read one byte over the limit, to spot a big file without loading all of it.
     data = upload.read(images.MAX_LOGO_BYTES + 1)
     try:
-        branding.set_logo(get_db(), g.user["id"], data)
+        branding.set_logo(get_db(), request_state.user["id"], data)
     except images.LogoError as error:
         flash(str(error), "error")
     else:
@@ -106,24 +110,26 @@ def upload_logo():
     return redirect(url_for("config.show_config"))
 
 
-@bp.route("/logo/remove", methods=("POST",))
+@blueprint.route("/logo/remove", methods=("POST",))
 def remove_logo():
-    if branding.remove_logo(get_db(), g.user["id"]):
+    """POST /config/logo/remove: delete the sign-in logo, then go back to Config."""
+    if branding.remove_logo(get_db(), request_state.user["id"]):
         flash("Logo removed.", "success")
     else:
         flash("There is no logo to remove.", "error")
     return redirect(url_for("config.show_config"))
 
 
-@bp.route("/favicon", methods=("POST",))
+@blueprint.route("/favicon", methods=("POST",))
 def upload_favicon():
+    """POST /config/favicon: make the favicon from an uploaded PNG, then go back to Config."""
     upload = request.files.get("favicon")
     if upload is None or not upload.filename:
         flash("Choose a PNG picture to upload.", "error")
         return redirect(url_for("config.show_config"))
     data = upload.read(images.MAX_LOGO_BYTES + 1)
     try:
-        branding.set_favicon(get_db(), g.user["id"], data)
+        branding.set_favicon(get_db(), request_state.user["id"], data)
     except images.LogoError as error:
         flash(str(error), "error")
     else:
@@ -134,18 +140,20 @@ def upload_favicon():
     return redirect(url_for("config.show_config"))
 
 
-@bp.route("/favicon/remove", methods=("POST",))
+@blueprint.route("/favicon/remove", methods=("POST",))
 def remove_favicon():
-    if branding.remove_favicon(get_db(), g.user["id"]):
+    """POST /config/favicon/remove: delete the favicon, then go back to Config."""
+    if branding.remove_favicon(get_db(), request_state.user["id"]):
         flash("Favicon removed.", "success")
     else:
         flash("There is no favicon to remove.", "error")
     return redirect(url_for("config.show_config"))
 
 
-@bp.route("/theme", methods=("POST",))
+@blueprint.route("/theme", methods=("POST",))
 def save_theme():
-    """Choose the colour scheme, which is the same for everyone who signs in."""
+    """POST /config/theme: set the colour scheme for everyone, then go back to Config."""
+    # Form input, so check it is a known scheme.
     name = request.form.get("theme", "")
     if not themes.valid(name):
         flash("Choose one of the colour schemes shown.", "error")
@@ -153,14 +161,14 @@ def save_theme():
     if name == settings.theme(get_db()):
         flash(f"{themes.SCHEMES[name][0]} is already in use.", "success")
         return redirect(url_for("config.show_config"))
-    settings.put(get_db(), g.user["id"], themes.SETTING, name)
+    settings.put(get_db(), request_state.user["id"], themes.SETTING, name)
     flash(f"Colour scheme changed to {themes.SCHEMES[name][0]}.", "success")
     return redirect(url_for("config.show_config"))
 
 
-@bp.route("/printer", methods=("POST",))
+@blueprint.route("/printer", methods=("POST",))
 def save_printer():
-    """Save the label printer's address and print darkness. An empty address removes it."""
+    """POST /config/printer: save the printer address and darkness. An empty address removes it."""
     db = get_db()
     text = request.form.get("address", "").strip()
     try:
@@ -170,27 +178,28 @@ def save_printer():
         flash(str(error), "error")
         return redirect(url_for("config.show_config"))
     if address is None:
-        if not settings.remove(db, g.user["id"], settings.PRINTER_ADDRESS):
+        if not settings.remove(db, request_state.user["id"], settings.PRINTER_ADDRESS):
             flash("Enter the printer's Bluetooth address.", "error")
             return redirect(url_for("config.show_config"))
-        settings.put(db, g.user["id"], settings.PRINTER_DENSITY, str(density))
+        settings.put(db, request_state.user["id"], settings.PRINTER_DENSITY, str(density))
         flash("The printer has been removed.", "success")
     else:
-        settings.put(db, g.user["id"], settings.PRINTER_ADDRESS, address)
-        settings.put(db, g.user["id"], settings.PRINTER_DENSITY, str(density))
+        settings.put(db, request_state.user["id"], settings.PRINTER_ADDRESS, address)
+        settings.put(db, request_state.user["id"], settings.PRINTER_DENSITY, str(density))
         flash("Printer saved. Use Check the printer to make sure it can be reached.", "success")
     return redirect(url_for("config.show_config"))
 
 
-@bp.route("/printer/check", methods=("POST",))
+@blueprint.route("/printer/check", methods=("POST",))
 def check_printer():
-    """Ask the printer how it is, without printing a label."""
+    """POST /config/printer/check: ask the printer how it is, without printing, and show it."""
     address, _ = settings.printer_config(get_db())
     if not printer.supported():
         flash("This computer cannot print over Bluetooth. Printing is done by the host.", "error")
     elif address is None:
         flash("No printer has been set up yet.", "error")
     else:
+        # Same lock file as printing, so a check cannot collide with a print.
         lock = Path(current_app.config["DATABASE"]).parent / "printer.lock"
         try:
             result = printer.check_printer(address, lock)
@@ -211,36 +220,40 @@ def check_printer():
 
 @public.route("/branding/logo")
 def logo():
+    """GET /branding/logo (no sign-in needed): send the logo picture, or 404."""
     row = branding.get_logo(get_db())
     if row is None:
         abort(404)
     response = Response(row["logo"], mimetype="image/png")
-    # Even if it were not really an image, the browser must not run it as a page.
+    # Stop the browser running it as a page even if it is not an image.
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
-    # The browser keeps it but asks each time whether it changed, which costs a few bytes.
+    # The browser keeps it but checks each time whether it changed.
     response.headers["Cache-Control"] = "no-cache"
     response.set_etag(hashlib.sha256(row["logo"]).hexdigest())
     return response.make_conditional(request)
 
 
 def _favicon_response(column: str, mimetype: str):
+    """Return one stored favicon image (column is 'ico' or 'png'), or 404 if none."""
     row = branding.get_favicon(get_db())
     if row is None:
         abort(404)
     response = Response(row[column], mimetype=mimetype)
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     response.headers["Cache-Control"] = "no-cache"
+    # Both images share one hash, so add the column name to keep ETags different.
     response.set_etag(row["sha256"] + column)
     return response.make_conditional(request)
 
 
-# Browsers ask for /favicon.ico on their own, before any page has linked to it, and the sign-in
-# page needs it too, so the favicon is public like the logo.
+# Public, because browsers ask for /favicon.ico on their own, even before sign-in.
 @public.route("/favicon.ico")
 def favicon_ico():
+    """GET /favicon.ico (no sign-in needed): send the .ico image."""
     return _favicon_response("ico", "image/x-icon")
 
 
 @public.route("/branding/favicon.png")
 def favicon_png():
+    """GET /branding/favicon.png (no sign-in needed): send the PNG image."""
     return _favicon_response("png", "image/png")

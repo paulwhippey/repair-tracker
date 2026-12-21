@@ -1,16 +1,5 @@
-"""What the stage bar on the item page shows, worked out from the item and its history.
-
-This is plain data in and plain data out, with nothing from the web in it, so every status can
-be tested directly. The template only draws what it is given.
-
-The bar is for looking at. It has no buttons. The status is changed with the drop-down on the
-item page, and the rules about which moves are allowed are in status.py and
-items.change_status.
-
-There are five stages: Acquired, Diagnosing, Repaired, Listed and Sold. Waiting for parts is
-not a stage. The flow goes from Diagnosing to Waiting for parts and back to Diagnosing, never
-straight on, so it is drawn as a hold on the Diagnosing stage. Scrapped is an end, reached from
-Diagnosing, and is drawn as a marker after the last stage.
+"""Works out what the stage bar on the item page shows. The bar has no buttons.
+Waiting for parts is a hold on Diagnosing. Scrapped is an end marker after the last stage.
 """
 
 from datetime import date, datetime, tzinfo
@@ -28,11 +17,12 @@ _POSITION = {"acquired": 0, "diagnosing": 1, "waiting_for_parts": 1, "repaired":
 
 
 def local_date(stamp: str, zone: tzinfo) -> date:
-    """A stored UTC time such as 2026-12-11T12:07:00Z, as a date in the local time zone."""
+    """Turn a stored UTC time such as 2026-12-11T12:07:00Z into a local date."""
     return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(zone).date()
 
 
 def days_text(days: int | None) -> str:
+    """Show days as words: 'today', '1 day' or '3 days'. None gives ''."""
     if days is None:
         return ""
     if days <= 0:
@@ -41,10 +31,12 @@ def days_text(days: int | None) -> str:
 
 
 def short_date(value: date | None) -> str:
+    """Show a date as '5 Mar 2026'. None gives ''."""
     return "" if value is None else f"{value.day} {value:%b %Y}"
 
 
 def _first_entry(changes, key: str, zone: tzinfo) -> date | None:
+    """Return the date the item first moved to status `key`, or None."""
     for change in changes:
         if change["to_status"] == key:
             return local_date(change["created_at"], zone)
@@ -52,6 +44,7 @@ def _first_entry(changes, key: str, zone: tzinfo) -> date | None:
 
 
 def _last_entry(changes, key: str, zone: tzinfo) -> date | None:
+    """Return the date the item last moved to status `key`, or None."""
     found = None
     for change in changes:
         if change["to_status"] == key:
@@ -60,14 +53,13 @@ def _last_entry(changes, key: str, zone: tzinfo) -> date | None:
 
 
 def _days_since(then: date | None, today: date) -> int | None:
+    """Return whole days from `then` to `today` (at least 0), or None if `then` is None."""
     return None if then is None else max(0, (today - then).days)
 
 
 def build(current: str, changes, today: date, zone: tzinfo) -> dict:
-    """The bar for an item that is in status `current`, with its history `changes`.
-
-    `changes` are the rows from history.list_changes, oldest first. `today` is today's date
-    where the person is, so that days in a stage count by the calendar and not by 24 hours.
+    """Build the stage bar for an item in status `current`.
+    `changes` are rows from history.list_changes, oldest first. `today` is the local date.
     """
     scrapped = current == "scrapped"
     sold = current == "sold"
@@ -78,7 +70,7 @@ def build(current: str, changes, today: date, zone: tzinfo) -> dict:
     for index, (key, label) in enumerate(STAGES):
         entered = _first_entry(changes, key, zone)
         if scrapped:
-            # Greyed out. A stage the item got to keeps its tick.
+            # Greyed out; stages the item reached keep their tick.
             state = "stopped-done" if entered is not None else "stopped"
         elif sold:
             state = "done"
@@ -95,7 +87,7 @@ def build(current: str, changes, today: date, zone: tzinfo) -> dict:
                 "label": label,
                 "state": state,
                 "entered": entered,
-                # Days are shown only for the stage the item is in now.
+                # Days shown only for the current stage.
                 "days": _days_since(entered, today) if is_current else None,
             }
         )

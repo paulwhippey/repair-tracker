@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{# Add/edit document form. #}
 {% block title %}{{ 'Edit document' if document else 'Add a PDF' }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ 'Edit document' if document else 'Add a PDF' }}</h1>
+{# Editing cannot replace the file. #}
 <form method="post"{% if not document %} enctype="multipart/form-data"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if not document %}

@@ -1,4 +1,5 @@
 <!doctype html>
+{# Page frame all pages extend. #}
 <html lang="en-GB" data-theme="{{ current_theme() }}">
 <head>
   <meta charset="utf-8">
@@ -13,7 +14,7 @@
 </head>
 <body>
   <header>
-    {% if g.user %}
+    {% if current_user %}
     <nav>
       <a href="{{ url_for('items.list_items') }}">Items</a>
       <a href="{{ url_for('stock.list_stock') }}">Stock</a>
@@ -27,18 +28,20 @@
     <a class="config-link" href="{{ url_for('config.show_config') }}">Config</a>
     <form class="signout" method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <span>{{ g.user['username'] }}</span>
+      <span>{{ current_user['username'] }}</span>
       <button type="submit">Sign out</button>
     </form>
     {% endif %}
   </header>
-  {% if g.user and backup_warning %}
+  {# Banners for signed-in users only. #}
+  {% if current_user and backup_warning %}
   <p class="flash error banner" role="alert">{{ backup_warning }}</p>
   {% endif %}
-  {% if g.user and host_warning %}
+  {% if current_user and host_warning %}
   <p class="flash {{ host_warning[1] }} banner" role="alert">{{ host_warning[0] }} <a href="{{ url_for('host.show_host') }}">Host status</a></p>
   {% endif %}
   <main>
+    {# Pages can override this block (login does). #}
     {% block flashes %}
     {% for category, message in get_flashed_messages(with_categories=true) %}
     <p class="flash {{ category }}" role="alert">{{ message }}</p>

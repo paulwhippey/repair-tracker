@@ -1,4 +1,4 @@
-"""The rows and sortable columns of the item, stock and document lists."""
+"""Rows and sortable columns for the item, stock and document lists."""
 
 import sqlite3
 
@@ -7,6 +7,7 @@ from .sorting import ASC, DESC, Column, text_key
 
 
 def _by_make(row):
+    """Return the Make sort value (make, then model), or None if there is no make."""
     make = text_key(row["make"])
     return None if make is None else (make, text_key(row["model"]) or "")
 
@@ -14,26 +15,23 @@ def _by_make(row):
 # --- items ----------------------------------------------------------------------------
 
 ITEM_COLUMNS = (
-    Column("code", "Code", lambda r: r["id"]),
-    Column("item_id", "Item ID", lambda r: r["item_ref"]),
+    Column("code", "Code", lambda row: row["id"]),
+    Column("item_id", "Item ID", lambda row: row["item_ref"]),
     Column("make", "Make", _by_make),
-    Column("model", "Model", lambda r: text_key(r["model"])),
-    Column("serial", "Serial number", lambda r: text_key(r["serial_number"])),
-    Column("status", "Status", lambda r: status.STATUSES.index(r["status"])),
-    Column("acquired", "Acquired", lambda r: r["acquired_on"]),
-    Column("sold", "Sold", lambda r: r["sold_on"]),
-    Column("price", "Price", lambda r: r["purchase_pence"]),
-    Column("profit", "Profit", lambda r: r["profit_pence"]),
+    Column("model", "Model", lambda row: text_key(row["model"])),
+    Column("serial", "Serial number", lambda row: text_key(row["serial_number"])),
+    Column("status", "Status", lambda row: status.STATUSES.index(row["status"])),
+    Column("acquired", "Acquired", lambda row: row["acquired_on"]),
+    Column("sold", "Sold", lambda row: row["sold_on"]),
+    Column("price", "Price", lambda row: row["purchase_pence"]),
+    Column("profit", "Profit", lambda row: row["profit_pence"]),
 )
-# The order the list has always had: the newest item first.
+# Newest item first.
 ITEM_DEFAULT = ("code", DESC)
 
 
 def item_rows(db: sqlite3.Connection, status_filter: str | None = None) -> list[dict]:
-    """Every item, with its profit worked out by the same function the item page uses.
-
-    The rows come out in Item ID order, which is what breaks ties when they are sorted.
-    """
+    """Return every item as a dict, with profit added. Rows are in Item ID order."""
     found = db.execute(
         "SELECT items.*,"
         " COALESCE((SELECT SUM(qty * unit_cost_pence) FROM parts_used p"
@@ -55,6 +53,7 @@ def item_rows(db: sqlite3.Connection, status_filter: str | None = None) -> list[
 
 
 def sorted_items(db, status_filter, column: Column, direction: str) -> list[dict]:
+    """Return item_rows sorted by `column` in `direction`."""
     return sorting.sort_rows(item_rows(db, status_filter), column, direction)
 
 
@@ -62,8 +61,9 @@ PAGE_SIZE = 50
 
 
 def makes(db: sqlite3.Connection) -> list[str]:
-    """The makes there are, for the filter's drop-down. Spellings that differ only in capitals,
-    accents or spaces are one make, shown as the one that was used most (the first if tied)."""
+    """Return the makes for the filter drop-down, sorted.
+    Spellings differing only in case, accents or spaces count as one (most used is shown).
+    """
     counts: dict[str, dict[str, int]] = {}
     for row in db.execute("SELECT make FROM items WHERE trim(make) <> '' ORDER BY id"):
         shown = row["make"].strip()
@@ -76,8 +76,9 @@ def makes(db: sqlite3.Connection) -> list[str]:
 def filter_items(
     rows: list[dict], make: str | None, date_from: str | None, date_to: str | None
 ) -> list[dict]:
-    """Keep the items of one make (ignoring capitals and accents) and acquired from one date to
-    another, both ends included. A filter that is not given keeps everything."""
+    """Keep items of one make, acquired between two dates (both included).
+    A filter that is not given keeps everything.
+    """
     wanted = text_key(make) if make else None
     kept = []
     for row in rows:
@@ -92,11 +93,8 @@ def filter_items(
 
 
 def paginate(rows: list, page: int, size: int = PAGE_SIZE) -> tuple[list, int, int]:
-    """One page of rows. Returns (the rows, the page number actually shown, how many pages).
-
-    A page past the end shows the last one, so a link kept from a longer list still works.
-    There is always at least one page, even when there are no rows.
-    """
+    """Return one page as (rows, page shown, page count). Pages are clamped to 1..count."""
+    # Negating twice rounds up.
     pages = max(1, -(-len(rows) // size))
     page = min(max(page, 1), pages)
     start = (page - 1) * size
@@ -106,30 +104,32 @@ def paginate(rows: list, page: int, size: int = PAGE_SIZE) -> tuple[list, int, i
 # --- stock ----------------------------------------------------------------------------
 
 STOCK_COLUMNS = (
-    Column("code", "Code", lambda r: r["id"]),
-    Column("part", "Part number", lambda r: text_key(r["part_number"])),
-    Column("location", "Location", lambda r: text_key(r["location"])),
-    Column("stock", "In stock", lambda r: r["quantity"]),
-    Column("cost", "Average cost", lambda r: r["avg_cost_pence"]),
+    Column("code", "Code", lambda row: row["id"]),
+    Column("part", "Part number", lambda row: text_key(row["part_number"])),
+    Column("location", "Location", lambda row: text_key(row["location"])),
+    Column("stock", "In stock", lambda row: row["quantity"]),
+    Column("cost", "Average cost", lambda row: row["avg_cost_pence"]),
 )
 STOCK_DEFAULT = ("part", ASC)
 
 
 def sorted_components(db, low_only: bool, column: Column, direction: str) -> list:
-    rows = sorted(stock.list_components(db, low_only), key=lambda r: r["id"])
+    """Return the stock rows sorted by `column`. Ties go by row code."""
+    rows = sorted(stock.list_components(db, low_only), key=lambda row: row["id"])
     return sorting.sort_rows(rows, column, direction)
 
 
 # --- documents ------------------------------------------------------------------------
 
 DOCUMENT_COLUMNS = (
-    Column("title", "Title", lambda r: text_key(r["title"])),
-    Column("size", "Size", lambda r: r["size_bytes"]),
-    Column("added", "Added", lambda r: r["created_at"]),
+    Column("title", "Title", lambda row: text_key(row["title"])),
+    Column("size", "Size", lambda row: row["size_bytes"]),
+    Column("added", "Added", lambda row: row["created_at"]),
 )
 DOCUMENT_DEFAULT = ("title", ASC)
 
 
 def sorted_documents(db, tag: str | None, column: Column, direction: str) -> list:
-    rows = sorted(documents.list_documents(db, tag), key=lambda r: r["id"])
+    """Return the document rows (optionally one tag) sorted by `column`. Ties go by row code."""
+    rows = sorted(documents.list_documents(db, tag), key=lambda row: row["id"])
     return sorting.sort_rows(rows, column, direction)

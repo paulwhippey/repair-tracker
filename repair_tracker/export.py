@@ -1,7 +1,6 @@
-"""CSV exports of items, components and stock movements, for spreadsheets.
+"""CSV exports of items, components, stock movements and reports, for spreadsheets.
 
-Money is written as plain numbers in pounds, such as 12.50, with no currency sign, so a
-spreadsheet can add them up. Times are UTC, as stored.
+Money is in pounds with no currency sign (12.50). Times are UTC.
 """
 
 import csv
@@ -11,31 +10,35 @@ import sqlite3
 from . import items, profit, stock
 from .money import pence_to_input
 
-# A spreadsheet treats a cell that starts with one of these as a formula. A name such as
-# =HYPERLINK(...) typed into a field could then run when the file is opened, so text fields
-# that start with one get a leading apostrophe, which makes the spreadsheet show them as text.
+# A cell starting with one of these is read as a formula. Text that does gets a leading
+# apostrophe so it shows as plain text.
 _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 
 def safe_text(value) -> str:
+    """Return the value as text a spreadsheet will not run as a formula. None becomes empty."""
     text = "" if value is None else str(value)
     return "'" + text if text.startswith(_FORMULA_STARTS) else text
 
 
 def _csv(header: list[str], rows) -> str:
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\r\n")
+    """Build CSV text from a header and rows, with Windows line endings."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(header)
     writer.writerows(rows)
-    return out.getvalue()
+    return buffer.getvalue()
 
 
 def _money(pence: int | None) -> str:
+    """Turn pence into pounds for a spreadsheet, such as 12.50. None is blank."""
     return "" if pence is None else pence_to_input(pence)
 
 
 def items_csv(db: sqlite3.Connection) -> str:
+    """Return a CSV with one row per item, including its costs and profit."""
     rows = db.execute(
+        # parts_pence is the cost of all parts used on the item, 0 if none.
         "SELECT items.*, users.username AS added_by,"
         " COALESCE((SELECT SUM(qty * unit_cost_pence) FROM parts_used p"
         "           WHERE p.item_id = items.id), 0) AS parts_pence"
@@ -48,6 +51,7 @@ def items_csv(db: sqlite3.Connection) -> str:
     ]  # fmt: skip
     body = []
     for row in rows:
+        # Same sums as the item page.
         result = profit.compute(
             row["purchase_pence"],
             row["fees_pence"],
@@ -81,6 +85,7 @@ def items_csv(db: sqlite3.Connection) -> str:
 
 
 def components_csv(db: sqlite3.Connection) -> str:
+    """Return a CSV with one row per component, including its stock value."""
     rows = db.execute("SELECT * FROM components ORDER BY part_number COLLATE NOCASE").fetchall()
     header = [
         "Code", "Part number", "Description", "Package", "Location", "In stock", "Reorder level",
@@ -104,7 +109,9 @@ def components_csv(db: sqlite3.Connection) -> str:
 
 
 def movements_csv(db: sqlite3.Connection) -> str:
+    """Return a CSV of every stock movement, oldest first."""
     rows = db.execute(
+        # LEFT JOIN items: a movement such as a stock correction has no item.
         "SELECT m.*, components.part_number, users.username, items.item_ref"
         " FROM stock_movements m"
         " JOIN components ON components.id = m.component_id"
@@ -133,107 +140,128 @@ def movements_csv(db: sqlite3.Connection) -> str:
     return _csv(header, body)
 
 
-# --- the Reports page downloads --------------------------------------------------------
+# Reports page downloads.
 
 
 def _average(days: float | None) -> str:
+    """Format an average in days to one decimal place. None is blank."""
     return "" if days is None else f"{days:.1f}"
 
 
 def report_money_csv(data: dict) -> str:
+    """Return the Reports money table as CSV. data is the report built for the page."""
     header = [
         "Month", "Money in (sales)", "Purchases", "Fees", "Parts bought", "Money out",
         "Money in less money out",
     ]  # fmt: skip
     rows = [
         [
-            m["key"], _money(m["sales"]), _money(m["purchases"]), _money(m["fees"]),
-            _money(m["parts_bought"]), _money(m["money_out"]), _money(m["cash"]),
+            month["key"], _money(month["sales"]), _money(month["purchases"]), _money(month["fees"]),
+            _money(month["parts_bought"]), _money(month["money_out"]), _money(month["cash"]),
         ]
-        for m in data["months"]
+        for month in data["months"]
     ]  # fmt: skip
-    t = data["totals"]
+    totals = data["totals"]
     rows.append(
         [
-            "Total", _money(t["sales"]), _money(t["purchases"]), _money(t["fees"]),
-            _money(t["parts_bought"]), _money(t["money_out"]), _money(t["cash"]),
+            "Total", _money(totals["sales"]), _money(totals["purchases"]), _money(totals["fees"]),
+            _money(totals["parts_bought"]), _money(totals["money_out"]), _money(totals["cash"]),
         ]
     )  # fmt: skip
     return _csv(header, rows)
 
 
 def report_profit_csv(data: dict) -> str:
+    """Return the Reports profit table as CSV, one row per month plus a total."""
     header = [
         "Month", "Items sold", "Sales", "Cost of items sold", "Items scrapped",
         "Loss from scrapped items", "Profit",
     ]  # fmt: skip
     rows = [
         [
-            m["key"], m["sold"], _money(m["sales"]), _money(m["cost_of_sold"]), m["scrapped"],
-            _money(m["scrapped_loss"]), _money(m["profit"]),
+            month["key"], month["sold"], _money(month["sales"]),
+            _money(month["cost_of_sold"]), month["scrapped"],
+            _money(month["scrapped_loss"]), _money(month["profit"]),
         ]
-        for m in data["months"]
+        for month in data["months"]
     ]  # fmt: skip
-    t = data["totals"]
+    totals = data["totals"]
     rows.append(
         [
-            "Total", t["sold"], _money(t["sales"]), _money(t["cost_of_sold"]), t["scrapped"],
-            _money(t["scrapped_loss"]), _money(t["profit"]),
+            "Total", totals["sold"], _money(totals["sales"]),
+            _money(totals["cost_of_sold"]), totals["scrapped"],
+            _money(totals["scrapped_loss"]), _money(totals["profit"]),
         ]
     )  # fmt: skip
     return _csv(header, rows)
 
 
 def report_parts_by_month_csv(data: dict) -> str:
+    """Return parts bought and used each month as CSV, plus a total."""
     header = ["Month", "Parts bought (stock received)", "Parts used on repairs"]
-    rows = [[m["key"], _money(m["parts_bought"]), _money(m["parts_used"])] for m in data["months"]]
-    t = data["totals"]
-    rows.append(["Total", _money(t["parts_bought"]), _money(t["parts_used"])])
+    rows = [
+        [month["key"], _money(month["parts_bought"]), _money(month["parts_used"])]
+        for month in data["months"]
+    ]
+    totals = data["totals"]
+    rows.append(["Total", _money(totals["parts_bought"]), _money(totals["parts_used"])])
     return _csv(header, rows)
 
 
 def report_parts_used_csv(data: dict) -> str:
-    """Every part, most used first, and then the parts that were not used at all this year."""
+    """Return parts as CSV, most used first, then parts not used this year."""
     header = [
         "Part number", "Description", "Times used", "Quantity used", "Cost of parts used",
         "In stock now",
     ]  # fmt: skip
     rows = [
         [
-            safe_text(p["part_number"]), safe_text(p["description"]), p["uses"], p["quantity"],
-            _money(p["cost"]), p["in_stock"],
+            safe_text(part["part_number"]), safe_text(part["description"]), part["uses"],
+            part["quantity"],
+            _money(part["cost"]), part["in_stock"],
         ]
-        for p in data["parts_ranking"]
+        for part in data["parts_ranking"]
     ]  # fmt: skip
     rows += [
-        [safe_text(p["part_number"]), safe_text(p["description"]), 0, 0, _money(0), p["in_stock"]]
-        for p in data["parts_unused"]
+        [
+            safe_text(part["part_number"]),
+            safe_text(part["description"]),
+            0,
+            0,
+            _money(0),
+            part["in_stock"],
+        ]
+        for part in data["parts_unused"]
     ]
     return _csv(header, rows)
 
 
 def report_repairs_csv(data: dict) -> str:
+    """Return the Reports repair times as CSV, one row per month plus a total."""
     header = [
         "Month", "Items acquired", "Items repaired", "Average days to repair", "Items sold",
         "Average days to sell", "Items scrapped",
     ]  # fmt: skip
     rows = [
         [
-            m["key"], m["acquired"], m["repaired"], _average(m["days_to_repair"]), m["sold"],
-            _average(m["days_to_sell"]), m["scrapped"],
+            month["key"], month["acquired"], month["repaired"],
+            _average(month["days_to_repair"]), month["sold"],
+            _average(month["days_to_sell"]), month["scrapped"],
         ]
-        for m in data["months"]
+        for month in data["months"]
     ]  # fmt: skip
-    t = data["totals"]
+    totals = data["totals"]
     rows.append(
         [
-            "Total", t["acquired"], t["repaired"], _average(t["days_to_repair"]), t["sold"],
-            _average(t["days_to_sell"]), t["scrapped"],
+            "Total", totals["acquired"], totals["repaired"],
+            _average(totals["days_to_repair"]), totals["sold"],
+            _average(totals["days_to_sell"]), totals["scrapped"],
         ]
     )  # fmt: skip
     return _csv(header, rows)
 
 
+# Report name in the download URL, and the function that builds its CSV.
 REPORT_DOWNLOADS = {
     "money": report_money_csv,
     "profit": report_profit_csv,

@@ -1,18 +1,7 @@
-"""Printing a label on the Nelko P21 over Bluetooth.
-
-The P21 is a Bluetooth Classic serial device. The app connects to channel 1 of its address,
-asks whether it is ready, sends one print job and disconnects. The commands are those the
-community project merlinschumacher/nelko-p21-print documents (an unofficial source, since
-Nelko publishes none). This is our own code, written from that description.
-
-A job is a few text lines and then the picture. The print head is 96 dots (12 mm) wide and a
-14 x 40 mm label is 320 dots long, so the picture is 96 wide and 320 high, 12 bytes a row,
-with a 0 bit printing black. The label the app draws is 320 wide and 96 high, so it is turned
-a quarter turn first. Which way up the text comes out does not matter on a plain rectangular
-label, and the barcode reads either way.
-
-Nothing here knows about the web. The connection is made by a function that can be swapped, so
-the tests talk to a pretend printer.
+"""Prints a label on the Nelko P21 over Bluetooth.
+Connects, checks the printer is ready, sends one job and disconnects. The commands come from
+the unofficial merlinschumacher/nelko-p21-print project. The connection function can be
+swapped, so tests use a pretend printer.
 """
 
 import contextlib
@@ -26,32 +15,45 @@ from pathlib import Path
 
 from PIL import Image
 
+# Width of the print head in dots (12 mm).
 HEAD_DOTS = 96
+# Length of a 40 mm label in dots.
 LABEL_DOTS = 320
+# Label width and length in millimetres.
 LABEL_MM = (14, 40)
+# Gap between labels on the roll, in millimetres.
 GAP_MM = 5
+# The Bluetooth serial channel the P21 listens on.
 CHANNEL = 1
+# Print darkness used unless the settings say otherwise.
 DEFAULT_DENSITY = 10
+# Range of print darkness the printer accepts.
 MIN_DENSITY, MAX_DENSITY = 1, 15
 
-CONNECT_TIMEOUT = 10  # seconds to reach a printer that may be asleep or out of range
+# Seconds to reach a printer that may be asleep or out of range.
+CONNECT_TIMEOUT = 10
+# Seconds to wait for a reply.
 REPLY_TIMEOUT = 4
+# Seconds to wait for another print to finish.
 LOCK_WAIT = 10
-# After the job is sent, wait this long before closing, so the printer has taken all of it.
+# Seconds to wait after sending, so the printer takes the whole job.
 SETTLE_SECONDS = 1.0
 
+# Asks for status. The reply is one status byte.
 ASK_STATUS = b"\x1b!?\r\n"
+# Asks for battery level. The reply is "BATTERY ", a level byte, a charging byte, CR LF.
 ASK_BATTERY = b"BATTERY?\r\n"
+# Length of the battery reply in bytes.
 BATTERY_REPLY = len(b"BATTERY ") + 2 + len(b"\r\n")
 
 _ADDRESS = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 
 
 class PrinterError(Exception):
-    """The label could not be printed. The message is meant to be shown to the person."""
+    """The label could not be printed. The message is safe to show to the person."""
 
 
-# The first byte the printer sends back for a status request. Zero means ready.
+# Status byte values: 0x00 is ready, 0x30 is low battery (can still print).
 READY, LOW_BATTERY = 0x00, 0x30
 STATUS_PROBLEMS = {
     0x01: "The printer lid is open. Close it and try again.",
@@ -66,11 +68,8 @@ STATUS_PROBLEMS = {
 }
 
 
-# --- addresses and settings -----------------------------------------------------------
-
-
 def parse_address(text: str) -> str:
-    """A Bluetooth address such as 'aa:bb:cc:dd:ee:ff' or 'AA-BB-CC-DD-EE-FF', as 'AA:BB:...'."""
+    """Return a Bluetooth address as 'AA:BB:CC:DD:EE:FF'. Raises ValueError if it is not one."""
     cleaned = (text or "").strip().upper().replace("-", ":")
     if not _ADDRESS.match(cleaned):
         raise ValueError("A Bluetooth address looks like AA:BB:CC:DD:EE:FF.")
@@ -78,6 +77,9 @@ def parse_address(text: str) -> str:
 
 
 def parse_density(text: str) -> int:
+    """Read print darkness from text, a whole number from MIN_DENSITY to MAX_DENSITY.
+    Raises ValueError with a message to show the person if it is not.
+    """
     try:
         value = int((text or "").strip())
     except ValueError:
@@ -90,24 +92,21 @@ def parse_density(text: str) -> int:
 
 
 def supported() -> bool:
-    """Whether this computer's Python can open a Bluetooth serial connection. It can on Linux,
-    where the host is, and cannot on a Mac."""
+    """Say whether this computer can open a Bluetooth serial connection (Linux yes, Mac no)."""
     return hasattr(socket, "AF_BLUETOOTH") and hasattr(socket, "BTPROTO_RFCOMM")
 
 
-# --- the picture and the job ----------------------------------------------------------
-
-
 def head_bitmap(label: Image.Image) -> bytes:
-    """The label as the printer wants it: 96 wide, 320 high, 12 bytes a row, 0 bit = black."""
+    """Turn the label picture into printer bytes: 96 wide, 320 high, 12 bytes a row, 0 = black."""
     if label.size != (LABEL_DOTS, HEAD_DOTS):
         raise PrinterError(
             f"The label is {label.width} x {label.height} dots and the printer needs "
             f"{LABEL_DOTS} x {HEAD_DOTS}."
         )
-    turned = label.convert("1").rotate(90, expand=True)  # a quarter turn, anticlockwise
-    # Pillow packs a 1-bit picture with the most significant bit first, a row to a whole
-    # number of bytes, and 0 for black, which is the printer's format as it stands.
+    turned = label.convert("1").rotate(
+        90, expand=True
+    )  # the label is drawn 320 wide, the head is 96
+    # Pillow's 1-bit packing already matches the printer's format.
     data = turned.tobytes()
     if len(data) != (HEAD_DOTS // 8) * LABEL_DOTS:
         raise PrinterError("The label picture came out the wrong size.")
@@ -115,8 +114,12 @@ def head_bitmap(label: Image.Image) -> bytes:
 
 
 def build_job(bitmap: bytes, density: int = DEFAULT_DENSITY) -> bytes:
+    """Build the bytes of one print job: set-up commands, the picture, then print.
+    Raises ValueError if the density is out of range.
+    """
     if not MIN_DENSITY <= density <= MAX_DENSITY:
         raise ValueError("Print darkness is out of range.")
+    # BITMAP is x, y, width in bytes, height in dots, mode 1 (overwrite). The picture follows.
     head = (
         f"\r\nSIZE {LABEL_MM[0]} mm,{LABEL_MM[1]} mm\r\n"
         f"GAP {GAP_MM} mm,0 mm\r\n"
@@ -125,14 +128,12 @@ def build_job(bitmap: bytes, density: int = DEFAULT_DENSITY) -> bytes:
         "CLS\r\n"
         f"BITMAP 0,0,{HEAD_DOTS // 8},{LABEL_DOTS},1,"
     ).encode("ascii")
+    # PRINT 1 prints one copy.
     return head + bitmap + b"\r\nPRINT 1\r\n"
 
 
-# --- talking to the printer -----------------------------------------------------------
-
-
 def connect_rfcomm(address: str, timeout: float = CONNECT_TIMEOUT):
-    """Open a serial connection to the printer. Raises PrinterError with a reason."""
+    """Open a Bluetooth connection to the printer. Raises PrinterError with a reason."""
     if not supported():
         raise PrinterError(
             "This computer cannot print over Bluetooth. Printing is done by the host."
@@ -148,6 +149,7 @@ def connect_rfcomm(address: str, timeout: float = CONNECT_TIMEOUT):
 
 
 def _connection_problem(error: OSError) -> str:
+    """Return a message saying why connecting to the printer failed."""
     if isinstance(error, TimeoutError) or error.errno == errno.ETIMEDOUT:
         reason = "It did not answer in time."
     elif error.errno in (errno.EACCES, errno.EPERM):
@@ -165,7 +167,7 @@ def _connection_problem(error: OSError) -> str:
 
 
 def _read(sock, count: int, timeout: float | None = None) -> bytes:
-    """Read up to count bytes, waiting no longer than timeout in all. Fewer means it went quiet."""
+    """Read up to count bytes within timeout seconds in total. Fewer bytes means no more came."""
     deadline = time.monotonic() + (REPLY_TIMEOUT if timeout is None else timeout)
     data = b""
     while len(data) < count:
@@ -186,6 +188,7 @@ def _read(sock, count: int, timeout: float | None = None) -> bytes:
 
 
 def _send(sock, data: bytes) -> None:
+    """Send all of data to the printer. Raises PrinterError if the connection fails."""
     try:
         sock.sendall(data)
     except OSError as error:
@@ -193,18 +196,19 @@ def _send(sock, data: bytes) -> None:
 
 
 def ask_status(sock) -> int | None:
-    """The printer's status byte, or None if it did not answer."""
+    """Return the printer's status byte, or None if it did not answer."""
     _send(sock, ASK_STATUS)
     reply = _read(sock, 1)
     return reply[0] if reply else None
 
 
 def ask_battery(sock) -> tuple[int, bool] | None:
-    """(percent, charging), or None if the printer did not give a usable answer."""
+    """Return (percent, charging), or None if the printer gave no usable answer."""
     _send(sock, ASK_BATTERY)
     reply = _read(sock, BATTERY_REPLY)
     if len(reply) != BATTERY_REPLY or not reply.startswith(b"BATTERY "):
         return None
+    # The level byte holds two decimal digits, one per half byte (0x85 is 85 per cent).
     level, charging = reply[8], reply[9]
     tens, ones = level >> 4, level & 0x0F
     if tens > 9 or ones > 9:
@@ -213,7 +217,7 @@ def ask_battery(sock) -> tuple[int, bool] | None:
 
 
 def explain_status(code: int | None) -> str | None:
-    """Why the printer cannot print, or None if it can. No answer is not treated as a fault."""
+    """Return why the printer cannot print, or None if it can. No answer is not a fault."""
     if code in (None, READY, LOW_BATTERY):
         return None
     return STATUS_PROBLEMS.get(
@@ -223,9 +227,11 @@ def explain_status(code: int | None) -> str | None:
 
 @contextlib.contextmanager
 def one_at_a_time(lock_file: Path, wait: float = LOCK_WAIT):
-    """Only one print at a time across all the app's workers, because the printer takes one
-    connection. Raises PrinterError if another print does not finish in time."""
+    """Allow one print at a time across all workers, as the printer takes one connection.
+    Raises PrinterError if another print does not finish in time.
+    """
     Path(lock_file).parent.mkdir(parents=True, exist_ok=True)
+    # flock is shared by all workers and released if the process dies.
     handle = open(lock_file, "a")  # noqa: SIM115 - kept open for as long as the lock is held
     try:
         deadline = time.monotonic() + wait
@@ -251,11 +257,13 @@ def print_label(
     density: int = DEFAULT_DENSITY,
     connect: Callable | None = None,
 ) -> None:
-    """Print one label. Raises PrinterError, with a message to show, if it cannot."""
+    """Print one label. Raises PrinterError with a message to show if it cannot."""
+    # Build first, so a bad picture fails before the printer is touched.
     job = build_job(head_bitmap(label), density)
     with one_at_a_time(lock_file):
         sock = (connect or connect_rfcomm)(address)
         try:
+            # Ask first, or an open lid or empty roll means a job silently dropped.
             problem = explain_status(ask_status(sock))
             if problem:
                 raise PrinterError(problem)
@@ -265,15 +273,15 @@ def print_label(
                 raise PrinterError(
                     "The printer stopped answering while the label was sent."
                 ) from error
+            # Closing at once can cut off the end of the job.
             time.sleep(SETTLE_SECONDS)
         finally:
             sock.close()
 
 
 def check_printer(address: str, lock_file: Path, connect: Callable | None = None) -> dict:
-    """Ask the printer how it is, without printing. Returns {'problem', 'battery', 'charging'}.
-
-    'problem' is None if it is ready. Raises PrinterError if it cannot be reached.
+    """Ask the printer how it is, without printing.
+    Returns {'problem', 'battery', 'charging'}; problem is None if ready. Raises PrinterError.
     """
     with one_at_a_time(lock_file):
         sock = (connect or connect_rfcomm)(address)

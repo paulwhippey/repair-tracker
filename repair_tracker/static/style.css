@@ -6,23 +6,24 @@ html[data-theme="green"], [data-theme-sample="green"] { --accent: #1f5c3a; --acc
 html[data-theme="purple"], [data-theme-sample="purple"] { --accent: #53357a; --accent-soft: #efe9f7; --chip: #e0d5ee; --page: #f7f5fa; }
 html[data-theme="burgundy"], [data-theme-sample="burgundy"] { --accent: #7a1f3d; --accent-soft: #f8e9ee; --chip: #efd5dd; --page: #faf5f6; }
 html[data-theme="charcoal"], [data-theme-sample="charcoal"] { --accent: #2b2b2b; --accent-soft: #ececec; --chip: #dcdcdc; --page: #f5f5f5; }
-/* A sample of a scheme on the Config page: the accent, its tint and the chip colour. */
+/* --- Colour scheme picker on the Config page --- */
 .swatch { display: inline-block; width: 4rem; height: 1.5rem; border-radius: 4px; border: 1px solid #999;
           background: linear-gradient(90deg, var(--accent) 0 60%, var(--accent-soft) 60% 80%, var(--chip) 80% 100%); }
 fieldset.schemes { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.5rem; }
 fieldset.schemes legend { font-weight: 600; padding: 0; margin-bottom: 0.5rem; }
 label.scheme { cursor: pointer; }
+/* --- Page frame --- */
 body { font-family: system-ui, sans-serif; margin: 0; color: #1a1a1a; background: var(--page); }
 header { display: flex; justify-content: space-between; align-items: center;
          padding: 0.75rem 1rem; background: var(--accent); color: #fff; }
 header a { color: #fff; text-decoration: none; font-weight: 600; }
-/* The Search and Sign out buttons are drawn as links, so every word in the bar looks alike. */
+/* Header buttons look like links. */
 header button { font: inherit; font-weight: 600; color: #fff; background: none; padding: 0; border-radius: 0; }
 header a:hover, header a:focus-visible, header button:hover, header button:focus-visible { text-decoration: underline; }
 .signout { display: flex; gap: 0.75rem; align-items: center; margin: 0; }
 main { max-width: 88rem; margin: 1.5rem auto; padding: 0 1.5rem; }
+/* --- Forms and form controls --- */
 form { display: grid; gap: 0.75rem; max-width: 22rem; }
-/* The Add and Edit forms for items and components: two columns, and one when the window is narrow. */
 form.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1.5rem; max-width: 52rem; align-items: start; }
 form.two-col .span-2 { grid-column: 1 / -1; }
 form.two-col .field-group { display: grid; gap: 0.5rem; min-width: 0; }
@@ -32,17 +33,20 @@ form.two-col button.span-2 { justify-self: start; }
 label { display: grid; gap: 0.25rem; }
 input { padding: 0.5rem; font-size: 1rem; }
 button { padding: 0.5rem 1rem; font-size: 1rem; cursor: pointer; }
+/* --- Messages, buttons and tables --- */
 .flash { padding: 0.5rem 0.75rem; border-radius: 4px; }
 .flash.error { background: #fde8e8; color: #7a1c1c; }
 a.button, button { background: var(--accent); color: #fff; border: 0; border-radius: 4px; text-decoration: none; }
 a.button { display: inline-block; padding: 0.5rem 1rem; }
 table { width: 100%; border-collapse: collapse; background: #fff; }
 th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid #ddd; }
+/* --- Filter links and status badges --- */
 .filters a { margin-right: 0.75rem; }
 .filters a[aria-current] { font-weight: 700; text-decoration: none; color: #1a1a1a; }
 .badge { font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 1rem; background: var(--chip); vertical-align: middle; }
 .badge.sold { background: #cfe8d5; }
 .badge.scrapped { background: #e8d0d0; }
+/* --- Detail lists, photos and the repair log --- */
 .details { display: grid; grid-template-columns: 9rem 1fr; gap: 0.25rem 1rem; }
 .details dt { font-weight: 600; }
 .details dd { margin: 0; }
@@ -54,6 +58,7 @@ form.inline { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; max
 .log li { background: #fff; border-left: 4px solid var(--accent); padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
 .log li.status { border-left-color: #8a9ba8; color: #444; }
 .log .meta { font-size: 0.8rem; color: #555; }
+/* --- Error text, hints and stock highlights --- */
 .error { color: #7a1c1c; font-size: 0.9rem; }
 .flash.success { background: #e3f3e6; color: #1d4a28; }
 small { color: #555; }
@@ -65,11 +70,13 @@ tr.low td { background: #fdf3e0; }
 .loss { color: #8a1c1c; }
 .log li.parts { border-left-color: #8a9ba8; color: #444; }
 select { padding: 0.5rem; font-size: 1rem; max-width: 24rem; }
+/* --- Tags and document links --- */
 .tag { display: inline-block; font-size: 0.8rem; padding: 0.05rem 0.5rem; border-radius: 1rem; background: var(--chip); color: var(--accent); text-decoration: none; }
 .doclinks { list-style: none; padding: 0; }
 .doclinks li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem; }
 .doclinks form { margin: 0; }
 .log li.document { border-left-color: #8a9ba8; color: #444; }
+/* --- Search box and search results --- */
 header form.search { display: flex; gap: 0.25rem; margin: 0 1rem; }
 header form.search input { padding: 0.3rem 0.5rem; font-size: 0.9rem; }
 .results { list-style: none; padding: 0; }
@@ -78,17 +85,18 @@ header form.search input { padding: 0.3rem 0.5rem; font-size: 0.9rem; }
 mark { background: #ffe58a; padding: 0 0.1rem; }
 img.label { border: 1px solid #bbb; background: #fff; image-rendering: pixelated; }
 .banner { margin: 0; border-radius: 0; padding: 0.6rem 1rem; font-weight: 600; }
+/* --- Sortable table headings --- */
 th a.sort { color: inherit; text-decoration: none; white-space: nowrap; }
 th a.sort:hover, th a.sort:focus { text-decoration: underline; }
 th[aria-sort] { background: var(--accent-soft); }
 
-/* --- The stage bar on the item page. It is for looking at, and has nothing to click. --- */
+/* --- Stage bar --- */
+/* Screen-reader only. */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
            clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .process { margin: 1rem 0 1rem; }
 ol.stages { list-style: none; display: flex; margin: 0; padding: 0; --point: 24px; --gap: 5px; }
-/* Each stage is an arrow pointing right. The outer shape is the edge colour, and a slightly
-   smaller copy of the same shape on top (::before) is the fill, which leaves an outline. */
+/* Edge colour is the outer shape; ::before is a smaller fill on top. */
 .stage { --edge: #c9d2d9; --fill: #fff; --ring: 3px;
          --shape: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%,
                           calc(100% - var(--point)) 100%, 0 100%, var(--point) 50%);
@@ -99,7 +107,6 @@ ol.stages { list-style: none; display: flex; margin: 0; padding: 0; --point: 24p
 .stage::before { content: ""; position: absolute; inset: var(--ring); background: var(--fill);
                  clip-path: var(--shape); z-index: 0; }
 .stage > * { position: relative; z-index: 1; }
-/* The first stage has a flat left edge, with no notch. */
 .stage:first-child { margin-left: 0; padding-left: 1rem;
     --shape: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%); }
 .stage .body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
@@ -118,21 +125,20 @@ ol.stages { list-style: none; display: flex; margin: 0; padding: 0; --point: 24p
 .stage .hold-note { color: #7a4a00; font-weight: 700; }
 ol.stages.stopped .stage:not(.scrapped-end) { --edge: #bbb; --fill: #eee; color: #666; }
 ol.stages.stopped .stage.stopped-done .marker { background: #888; color: #fff; }
-/* Scrapped ends the line: a notch to take the arrow before it, and a flat right edge. */
 .stage.scrapped-end { flex: 0 0 auto; --edge: #8a1c1c; --fill: #fdeaea; color: #7a1c1c;
     padding-right: 1.2rem;
     --shape: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--point) 50%); }
 .stage.scrapped-end .marker { background: #8a1c1c; color: #fff; }
 .status-form { margin: 0 0 1.25rem; }
 
-/* --- The item page: details down the left, panels on the right --- */
+/* --- Item page layout --- */
 .item-layout { display: grid; grid-template-columns: 24rem minmax(0, 1fr); gap: 1.25rem;
                align-items: stretch; }
 .item-wide { margin-top: 1.25rem; }
 .item-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
-/* The four small panels sit in two columns, each a stack, so a short panel leaves no gap. */
 .panel-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
 .panel-column { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+/* Shared panel box; break-inside keeps it whole when printed. */
 .panel { break-inside: avoid; margin-bottom: 1.25rem; }
 .panel { background: #fff; border: 1px solid #d5dbe0; border-radius: 6px; padding: 1rem 1.25rem; min-width: 0; }
 .panel h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
@@ -142,7 +148,6 @@ ol.stages.stopped .stage.stopped-done .marker { background: #888; color: #fff; }
 .panel table { background: none; }
 .item-details .details { grid-template-columns: 8.5rem minmax(0, 1fr); margin: 0; }
 .item-details .details dd { overflow-wrap: anywhere; }
-/* On a narrower window the columns stack, instead of squeezing. */
 @media (max-width: 75rem) { .item-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 55rem) { .panel-columns { grid-template-columns: minmax(0, 1fr); } }
 
@@ -173,7 +178,7 @@ tfoot th { border-top: 2px solid #999; }
 .host-table th:nth-child(1) { width: 30%; }
 .host-table th:nth-child(3) { width: 12%; }
 
-/* --- Sign-in page, centred --- */
+/* --- Sign-in page --- */
 .login-wrap { min-height: calc(100vh - 10rem); display: flex; align-items: center; justify-content: center; }
 .login-card { width: 100%; max-width: 24rem; padding: 1.75rem 2rem; text-align: center; }
 .login-card h1 { margin: 0 0 1rem; font-size: 1.5rem; }
@@ -190,6 +195,7 @@ tfoot th { border-top: 2px solid #999; }
 .licence summary { cursor: pointer; }
 header .config-link { margin-right: 1rem; }
 
+/* --- Check boxes, item filter and paging --- */
 label.check { display: flex; gap: 0.5rem; align-items: center; }
 label.check input { padding: 0; }
 

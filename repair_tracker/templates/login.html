@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{# Sign-in page: GET /login. #}
 {% block title %}Repair Tracker: Sign In{% endblock %}
-{# The messages go inside the card, not above it, so they are centred with it. #}
+{# Flashes go inside the card. #}
 {% block flashes %}{% endblock %}
 {% block content %}
 {% set logo = branding_logo() %}

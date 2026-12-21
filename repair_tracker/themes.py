@@ -1,16 +1,11 @@
 """The colour schemes that can be chosen on the Config page.
-
-A scheme changes four colours: the accent (header, buttons and the current stage), a pale tint
-of it, a chip colour for tags and badges, and the page background. Colours that mean something,
-such as green for done, red for a loss and amber for a warning, are not part of a scheme.
-
-The same values are written in static/style.css, because the page's content security policy
-does not allow styles written into the page. A test checks that the two agree. Every accent
-has been checked to give white text at least 4.5 to 1 contrast (the WCAG AA level), and the
-tests check that again.
+Each scheme sets four colours: accent, accent tint, chip and page background.
+The same values are in static/style.css and must match them (a test checks this).
+Every accent must give white text a contrast of at least 4.5 (WCAG AA).
 """
 
 DEFAULT = "slate"
+# The name of the stored setting that holds the chosen scheme.
 SETTING = "theme"
 
 # name: (label, accent, accent tint, chip, page background)
@@ -26,22 +21,30 @@ SCHEMES: dict[str, tuple[str, str, str, str, str]] = {
 
 
 def valid(name) -> bool:
+    """Say whether name is the name of a colour scheme."""
     return isinstance(name, str) and name in SCHEMES
 
 
 def choose(name) -> str:
-    """The scheme to use for a stored value: the value if it is a scheme, otherwise the default.
-    A value that is missing or not one of the names is never used in a page."""
+    """Return the stored scheme name if it is valid, otherwise the default."""
     return name if valid(name) else DEFAULT
 
 
 def _luminance(colour: str) -> float:
-    channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    """Work out how light a #rrggbb colour is, from 0 (black) to 1 (white), as WCAG defines it."""
+    # Skip the "#", then read red, green and blue as two hex digits each.
+    channels = [int(colour[start : start + 2], 16) / 255 for start in (1, 3, 5)]
+    # Convert screen values to linear light.
+    red, green, blue = (
+        value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+        for value in channels
+    )
+    # Weights reflect how strongly the eye sees each colour.
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
 def contrast(first: str, second: str) -> float:
-    """The WCAG contrast ratio of two #rrggbb colours, from 1 to 21."""
+    """Work out the WCAG contrast ratio of two #rrggbb colours, from 1 to 21."""
+    # The 0.05 is part of the WCAG formula and avoids dividing by zero.
     high, low = sorted((_luminance(first), _luminance(second)), reverse=True)
     return (high + 0.05) / (low + 0.05)
