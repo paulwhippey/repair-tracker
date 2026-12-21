@@ -146,7 +146,8 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"
-        response.headers["Cache-Control"] = "no-store"
+        # A route may choose a gentler policy, as the photo thumbnails do.
+        response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     return app

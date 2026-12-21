@@ -73,7 +73,7 @@
           <ul class="photos">
             {% for photo in photos %}
             <li><a href="{{ url_for('items.show_photo', photo_id=photo['id']) }}" target="_blank" rel="noopener">
-              <img src="{{ url_for('items.show_photo', photo_id=photo['id']) }}" alt="Photo {{ loop.index }} of {{ code }}"><span class="sr-only"> (opens in a new tab)</span></a></li>
+              <img src="{{ url_for('items.show_photo_thumbnail', photo_id=photo['id']) }}" loading="lazy" decoding="async" alt="Photo {{ loop.index }} of {{ code }}"><span class="sr-only"> (opens in a new tab)</span></a></li>
             {% endfor %}
           </ul>
           {% endif %}
