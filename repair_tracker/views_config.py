@@ -37,6 +37,10 @@ def show_config():
     address, density = settings.printer_config(db)
     return render_template(
         "config.html",
+        secure=request.is_secure,
+        https_enabled=current_app.config["HTTPS"],
+        certificate_ready=_certificate() is not None,
+        hostname=request.host,
         printer_supported=printer.supported(),
         printer_address=address,
         printer_density=density,
@@ -49,6 +53,36 @@ def show_config():
         built_with=about.BUILT_WITH,
         facts=about.software_facts(db),
     )
+
+
+def _certificate_file() -> Path:
+    return Path(current_app.config["DATABASE"]).parent / "https" / "root.crt"
+
+
+def _certificate() -> bytes | None:
+    """The certificate of the authority that signed this host's HTTPS certificate, as the
+    installer copied it, or None. Only something that is plainly a certificate is returned."""
+    try:
+        data = _certificate_file().read_bytes()
+    except OSError:
+        return None
+    text = data.strip()
+    if len(data) > 20_000 or not (
+        text.startswith(b"-----BEGIN CERTIFICATE-----")
+        and text.endswith(b"-----END CERTIFICATE-----")
+    ):
+        return None
+    return data
+
+
+@bp.route("/certificate")
+def certificate():
+    data = _certificate()
+    if data is None:
+        abort(404)
+    response = Response(data, mimetype="application/x-x509-ca-cert")
+    response.headers["Content-Disposition"] = 'attachment; filename="repair-tracker-root.crt"'
+    return response
 
 
 @bp.route("/logo", methods=("POST",))

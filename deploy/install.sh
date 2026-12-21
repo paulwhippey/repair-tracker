@@ -6,6 +6,10 @@
 #
 # Options:
 #   --port N           the port the app listens on (default 8080)
+#   --https NAME       serve the app over HTTPS at this name, for example ronalson.local.
+#                      Installs Caddy, which makes its own certificate authority and signs for
+#                      NAME. The app then listens on this host only, and the firewall opens
+#                      ports 80 and 443 to --lan instead of the app's port.
 #   --lan CIDR         who may reach the app through the firewall, for example 192.168.1.0/24
 #   --ssh-from ADDR    who may SSH in through the firewall, for example 192.168.1.10
 #   --no-firewall      leave the firewall alone
@@ -31,6 +35,7 @@ DRY_RUN=0
 ASSUME_YES=0
 LAN=""
 SSH_FROM=""
+HTTPS_HOST=""
 PORT=8080
 DO_FIREWALL=1
 DO_SSH=1
@@ -64,6 +69,31 @@ write_file() {
   fi
 }
 
+# Run a command that is allowed to fail, such as removing a firewall rule that may not exist.
+try_run() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '+ %s\n' "$*"
+  else
+    "$@" || true
+  fi
+}
+# Set KEY=VALUE in a settings file, changing the line if there is one and adding it if not.
+# Nothing else in the file is touched, and the file keeps its owner and mode. The value must
+# not contain a backslash or a newline.
+set_env() {
+  local file="$1" key="$2" value="$3" tmp
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '+ set %s=%s in %s\n' "$key" "$value" "$file"
+  elif grep -q "^${key}=" "$file"; then
+    tmp="$(mktemp)"
+    awk -v key="$key" -v value="$value" \
+      'index($0, key "=") == 1 { print key "=" value; next } { print }' "$file" >"$tmp"
+    cat "$tmp" >"$file"
+    rm -f "$tmp"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$file"
+  fi
+}
 # Ask a yes or no question. With --yes the answer is yes. With no terminal it is no.
 confirm() {
   local answer
@@ -112,17 +142,25 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1; shift ;;
     --yes) ASSUME_YES=1; shift ;;
     --port) PORT="${2:?--port needs a number}"; shift 2 ;;
+    --https) HTTPS_HOST="${2:?--https needs a name, such as ronalson.local}"; shift 2 ;;
     --lan) LAN="${2:?--lan needs a network}"; shift 2 ;;
     --ssh-from) SSH_FROM="${2:?--ssh-from needs an address}"; shift 2 ;;
     --no-firewall) DO_FIREWALL=0; shift ;;
     --no-ssh-hardening) DO_SSH=0; shift ;;
-    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
 
 if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
   die "The port must be a number from 1024 to 65535."
+fi
+# A host name: letters, digits and hyphens in dot separated parts, such as ronalson.local.
+if [ -n "$HTTPS_HOST" ] && {
+  ! [[ "$HTTPS_HOST" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]] ||
+    [ "${#HTTPS_HOST}" -gt 253 ]
+}; then
+  die "--https needs a plain lower case host name such as ronalson.local, not '$HTTPS_HOST'."
 fi
 if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
   die "Run this as root: sudo ./deploy/install.sh"
@@ -155,6 +193,10 @@ step_packages() {
   # longer includes it.
   run apt-get install -y python3 python3-flask python3-pil gunicorn \
     python3-pkg-resources util-linux ufw unattended-upgrades bluez
+  if [ -n "$HTTPS_HOST" ]; then
+    # Caddy is in Ubuntu's own repository, so it gets security updates like the rest.
+    run apt-get install -y caddy
+  fi
 }
 
 step_user_and_folders() {
@@ -214,6 +256,13 @@ REPAIR_TRACKER_HTTPS=0
 EOF
     run chown "root:$SERVICE_USER" "$env_file"
   fi
+  if [ -n "$HTTPS_HOST" ]; then
+    # With Caddy in front, only Caddy may reach the app, so it listens on this host's own
+    # address, and it is told its visitors are using HTTPS. This also changes a file that
+    # was written before HTTPS was turned on.
+    set_env "$env_file" REPAIR_TRACKER_BIND "127.0.0.1:$PORT"
+    set_env "$env_file" REPAIR_TRACKER_HTTPS 1
+  fi
   if [ -f "$CONF_DIR/backup.conf" ]; then
     say "Keeping the existing $CONF_DIR/backup.conf"
   else
@@ -256,6 +305,72 @@ urllib.request.urlopen("http://127.0.0.1:%s/login" % sys.argv[1], timeout=2)
   done
   say "The app is answering on port $PORT."
 }
+step_https() {
+  [ -n "$HTTPS_HOST" ] || return 0
+  say "== HTTPS with Caddy, at $HTTPS_HOST"
+  local caddyfile=/etc/caddy/Caddyfile root=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+  if [ -f "$caddyfile" ] && ! grep -q '^# Managed by Repair Tracker' "$caddyfile"; then
+    run cp -p "$caddyfile" "$caddyfile.pre-repair-tracker"
+    say "The Caddyfile that was there is kept as $caddyfile.pre-repair-tracker"
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '+ write %s (mode 0644)\n' "$caddyfile"
+  else
+    sed -e "s/__HOSTNAME__/$HTTPS_HOST/g" -e "s/__PORT__/$PORT/g" \
+      "$SRC/deploy/Caddyfile.template" | install -m 0644 /dev/stdin "$caddyfile"
+  fi
+  if [ "$DRY_RUN" -eq 0 ] && ! caddy validate --config "$caddyfile" --adapter caddyfile >/dev/null 2>&1; then
+    if [ -f "$caddyfile.pre-repair-tracker" ]; then cp -p "$caddyfile.pre-repair-tracker" "$caddyfile"; fi
+    die "Caddy did not accept its settings, so nothing was changed. Run: caddy validate --config $caddyfile"
+  fi
+  run systemctl enable caddy
+  run systemctl restart caddy
+  if [ "$DRY_RUN" -eq 1 ]; then
+    say "+ wait for Caddy to make its certificate authority"
+    run install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR/https"
+    run install -m 0640 -o root -g "$SERVICE_USER" "$root" "$DATA_DIR/https/root.crt"
+    say "+ check that https://$HTTPS_HOST answers"
+    return
+  fi
+  local tries=0
+  until [ -s "$root" ]; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 30 ]; then
+      say "Caddy has not made its certificate yet. See: journalctl -u caddy -n 50"
+      return 0
+    fi
+    sleep 1
+  done
+  # A copy the app can read, so the Config page can offer it for download. It is a public
+  # certificate, not a key. The key stays where only Caddy can read it.
+  run install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR/https"
+  run install -m 0640 -o root -g "$SERVICE_USER" "$root" "$DATA_DIR/https/root.crt"
+  tries=0
+  until https_answers; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 20 ]; then
+      say "Warning: https://$HTTPS_HOST did not answer from this host. See: journalctl -u caddy -n 50"
+      return 0
+    fi
+    sleep 1
+  done
+  say "https://$HTTPS_HOST answers."
+}
+# Ask Caddy for the sign-in page, using the name the certificate is for. The certificate is not
+# checked, because this host does not trust its own authority.
+https_answers() {
+  python3 -c '
+import socket, ssl, sys
+name = sys.argv[1]
+context = ssl.create_default_context()
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+with socket.create_connection(("127.0.0.1", 443), timeout=3) as plain:
+    with context.wrap_socket(plain, server_hostname=name) as tls:
+        tls.sendall(("GET /login HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % name).encode())
+        sys.exit(0 if tls.recv(64).startswith(b"HTTP/1.1 200") else 1)
+' "$HTTPS_HOST" 2>/dev/null
+}
 
 step_firewall() {
   say "== Firewall"
@@ -266,6 +381,9 @@ step_firewall() {
   if [ -z "$LAN" ] || [ -z "$SSH_FROM" ]; then
     say "Not changed. To set it up, run again with --lan (who may reach the app, for example"
     say "192.168.1.0/24) and --ssh-from (who may SSH in, for example 192.168.1.10)."
+    if [ -n "$HTTPS_HOST" ]; then
+      say "If the firewall is already on, ports 80 and 443 stay closed until you do."
+    fi
     return
   fi
   valid_network "$LAN" || die "--lan is not a valid address or network: $LAN"
@@ -288,7 +406,15 @@ step_firewall() {
   run ufw default deny incoming
   run ufw default allow outgoing
   run ufw allow from "$SSH_FROM" to any port 22 proto tcp
-  run ufw allow from "$LAN" to any port "$PORT" proto tcp
+  if [ -n "$HTTPS_HOST" ]; then
+    # Caddy answers on 443, and on 80 only to send people to 443. The app's own port is no
+    # longer used by anyone but Caddy, so a rule left from before HTTPS is taken away.
+    run ufw allow from "$LAN" to any port 443 proto tcp
+    run ufw allow from "$LAN" to any port 80 proto tcp
+    try_run ufw delete allow from "$LAN" to any port "$PORT" proto tcp
+  else
+    run ufw allow from "$LAN" to any port "$PORT" proto tcp
+  fi
   run ufw --force enable
 }
 
@@ -332,7 +458,15 @@ step_updates() {
 step_summary() {
   say ""
   say "== Done"
-  say "The app is at http://$(hostname).local:$PORT"
+  if [ -n "$HTTPS_HOST" ]; then
+    say "The app is at https://$HTTPS_HOST"
+    say ""
+    say "Each computer has to trust the certificate once, or its browser will warn. Sign in,"
+    say "open Config, and use Download the certificate, or copy $DATA_DIR/https/root.crt."
+    say "The steps for Firefox and for a Mac are in docs/install.md, part 'HTTPS'."
+  else
+    say "The app is at http://$(hostname).local:$PORT"
+  fi
   say ""
   say "Next:"
   say "  1. Make the first user:        sudo repair-tracker-admin create-user YOURNAME"
@@ -347,6 +481,7 @@ step_user_and_folders
 step_app
 step_config
 step_services
+step_https
 step_firewall
 step_ssh
 step_updates

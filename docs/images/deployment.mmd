@@ -1,19 +1,23 @@
 flowchart LR
   subgraph Home["Home network"]
-    P["iMac and laptop"]
+    P["iMac and laptops<br/>Firefox, trusting the local authority"]
   end
-  subgraph Host["Ubuntu 24.04 host"]
-    FW["ufw firewall<br/>SSH from one address<br/>app port from the LAN"]
+  subgraph Host["Ubuntu 24.04 host, ronalson.local"]
+    FW["ufw firewall<br/>SSH from one address<br/>ports 443 and 80 from the LAN"]
+    C["Caddy<br/>443: TLS, certificate from its own authority<br/>80: redirects to 443"]
     subgraph Svc["repair-tracker.service, user repairtracker, sandboxed"]
-      G["gunicorn, 2 workers<br/>read-only code in /opt/repair-tracker/app"]
+      G["gunicorn, 2 workers on 127.0.0.1:8080<br/>read-only code in /opt/repair-tracker/app"]
     end
-    D[("/var/lib/repair-tracker<br/>database, photos, PDFs, status file")]
+    D[("/var/lib/repair-tracker<br/>database, photos, PDFs, status file,<br/>copy of the root certificate")]
+    A[("/var/lib/caddy<br/>the authority and its key")]
     T["backup timer"]
     B["backup.sh as root<br/>makes the backup folder"]
     K["backup tool as repairtracker"]
     U["/var/backups/repair-tracker<br/>backups on the local disk"]
   end
-  P --> FW --> G
+  P -->|"HTTPS"| FW --> C
+  C -->|"plain HTTP, this host only"| G
+  C -.->|"keeps"| A
   G --> D
   T --> B --> K
   K -->|"reads"| D

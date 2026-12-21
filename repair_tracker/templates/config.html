@@ -30,6 +30,26 @@
 </section>
 
 <section class="panel">
+  <h2>Secure connection</h2>
+  {% if secure %}
+  <p class="flash success">This page was loaded over HTTPS, from <strong>{{ hostname }}</strong>.</p>
+  {% else %}
+  <p class="flash error">This page was loaded over plain HTTP, so your password and everything else you do here can be read by anyone on the network.{% if not https_enabled %} The install guide explains how to turn on HTTPS.{% endif %}</p>
+  {% endif %}
+  {% if https_enabled %}
+  <p>HTTPS uses a certificate made by this host's own certificate authority, not one of the public ones, so each computer has to be told to trust it once.</p>
+  {% if certificate_ready %}
+  <p><a class="button" href="{{ url_for('config.certificate') }}">Download the certificate</a></p>
+  <p><strong>Firefox:</strong> Settings, Privacy &amp; Security, Certificates, View Certificates, Authorities, Import. Choose the file and tick <em>Trust this CA to identify websites</em>.</p>
+  <p><strong>Safari and Chrome on a Mac:</strong> open the file in Keychain Access (add it to the System keychain), double-click it, open Trust, and set <em>Secure Sockets Layer</em> to Always Trust.</p>
+  <p class="note">Only trust it on your own computers. Anyone holding this host's authority key could pass for any website to a computer that trusts it.</p>
+  {% else %}
+  <p>The certificate file is not available yet. Run the installer again with <code>--https</code>, or copy it from <code>/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt</code> on the host.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel">
   <h2>Label printer</h2>
   {% if not printer_supported %}
   <p>Printing from the app is done by the host, over Bluetooth. This computer cannot do that, so the Print label button is not shown here. You can still set the printer up now.</p>

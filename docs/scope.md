@@ -60,6 +60,7 @@ Two people, each with their own login. Every change records who made it and when
 - **Sign-in logo.** Upload a JPEG, PNG or WebP picture of up to 2 MB, and it is shown above the sign-in form. It is shrunk to fit inside 600 x 300 dots, and a clear background is kept. It can be replaced or removed. Anyone who can reach the app can see it, because the sign-in page is shown before anyone signs in. It is stored in the database, so it is backed up.
 - **About.** The licence (MIT) and copyright line, with the full licence text to read, what this copy runs on (Python, Flask, Pillow, SQLite and database versions), and the main parts the app is built with and their licences.
 - **Sign-in page.** The form is in a card centred on the page, with any messages inside it.
+- **Secure connection.** The Config page says whether the page was loaded over HTTPS, and, once HTTPS is on, offers the certificate to download with steps for trusting it in Firefox and in Safari or Chrome on a Mac.
 
 ### Administration
 
@@ -73,6 +74,7 @@ Two people, each with their own login. Every change records who made it and when
 
 - **Start on boot.** The app starts automatically after boot and restarts if it fails, from a systemd service in a sandbox. An install script sets this up on Ubuntu 24.04 and can be run again to upgrade.
 - **Backups.** An automatic backup shortly after each boot (and daily while the host stays on) to a folder on the host's local disk, `/var/backups/repair-tracker`. The newest 10 are kept, everything has a checksum, and the restore script checks a backup before changing anything. A restore can be tried without touching live data. A warning appears at the top of every page when a backup fails or is overdue.
+- **HTTPS.** `install.sh --https NAME` puts Caddy in front of the app, with its own certificate authority. The app then listens on the host only, the session cookie is secure-only, and a week-long HSTS header is sent. Ports 443 and 80 are opened to the home network, and the app's own port is closed.
 - **Hardening.** A firewall, key-only SSH where a key exists, the app confined to its own user and folder, and automatic security updates.
 - **Sign-in.** After signing in the app opens the Items list. A visitor sent to sign in from a particular page goes back to that page. The site's address (`/`) opens the Items list.
 
@@ -82,8 +84,8 @@ In the order I would do them.
 
 | # | What | Why |
 |---|---|---|
-| 1 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore. Pair the printer, check it from the Config page, and print one item label and one part label | The host has not yet run the newest version, and printing has been tested only against a pretend printer. Look at the printed bars and scan them. A backup of the live data should also be copied off the host's disk |
-| 2 | HTTPS with Caddy and a local certificate authority | The sign-in travels in plain text across the home network. Browsers on the network need to trust the certificate |
+| 1 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore | The host has not yet run the newest version. A backup of the live data should also be copied off the host's disk |
+| 2 | Turn on HTTPS on the host (`install.sh --https ronalson.local`) and trust the certificate in Firefox on each laptop and the workshop iMac | The sign-in travels in plain text across the home network. It is built and has been tried through a real Caddy on a Mac, but not yet on the NUC |
 
 Proposed, but not agreed:
 
@@ -122,7 +124,7 @@ Proposed, but not agreed:
 | Scanning and labels | USB scanner in keyboard mode, Code 128 labels | A barcode of just the code fits a 14 x 40 mm label, and the scanner needs no app changes beyond the search box |
 | Barcode encoder | Written for the project (`barcode.py`) | About 60 lines, so no barcode dependency |
 | Charts | Server-drawn SVG | No JavaScript library to maintain |
-| HTTPS | Planned: Caddy with a local certificate authority | The sign-in is plain text on the home network without it |
+| HTTPS | Caddy from Ubuntu's packages with its own local certificate authority, turned on with `install.sh --https ronalson.local` | The sign-in is plain text on the home network without it. No public authority signs for a `.local` name. Each computer trusts the authority once |
 | Network | Guest wifi separate from the main network, managed on the router | Keeps visitors away from the host |
 | Label printing | Direct over Bluetooth from the host using our own small module, with the image download as the fallback | The browser cannot reach a Bluetooth Classic device. Avoids depending on a third-party script |
 

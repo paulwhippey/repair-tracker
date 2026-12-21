@@ -1,8 +1,9 @@
 flowchart LR
   subgraph Home["Home network"]
-    P["Workshop iMac<br/>browser and USB barcode scanner"]
-    L["Laptop<br/>browser"]
-    subgraph Host["Ubuntu host - powered on as needed"]
+    P["Workshop iMac<br/>Firefox and USB barcode scanner"]
+    L["Laptops<br/>Firefox"]
+    subgraph Host["Ubuntu host, ronalson.local - powered on as needed"]
+      C["Caddy<br/>HTTPS, own certificate authority"]
       A["Repair Tracker<br/>Flask app under gunicorn"]
       D[("SQLite database")]
       F["Uploads<br/>photos and PDFs"]
@@ -11,11 +12,12 @@ flowchart LR
     end
   end
   N["Nelko P21<br/>label printer"]
-  P -->|"HTTP"| A
-  L -->|"HTTP"| A
+  P -->|"HTTPS"| C
+  L -->|"HTTPS"| C
+  C -->|"this host only"| A
   A --> D
   A --> F
   T -->|"copies"| D
   T -->|"copies"| F
   T -->|"writes"| B
-  P -.->|"label image through the Nelko app"| N
+  A -->|"Bluetooth, labels"| N
