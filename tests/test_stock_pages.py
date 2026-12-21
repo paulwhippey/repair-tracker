@@ -332,7 +332,7 @@ def test_enter_in_a_field_does_not_save_the_stock_form(signed_in):
     cid = add_component(signed_in)
     for url in ("/stock/new", f"/stock/{cid}/edit"):
         html = page(signed_in, url)
-        form = html.split('<form method="post">')[1].split("</form>")[0]
+        form = html.split('<form method="post" class="two-col">')[1].split("</form>")[0]
         buttons = re.findall(r'<button[^>]*type="submit"[^>]*>[^<]*</button>', form)
         assert len(buttons) == 2, url
         assert " disabled" in buttons[0] and "hidden" in buttons[0], url
