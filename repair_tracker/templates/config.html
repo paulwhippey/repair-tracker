@@ -30,6 +30,24 @@
 </section>
 
 <section class="panel">
+  <h2>Colour scheme</h2>
+  <p>The colours of the header, buttons and highlights, for everyone who signs in. Green for done, red for a loss and amber for a warning stay as they are.</p>
+  <form method="post" action="{{ url_for('config.save_theme') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="schemes">
+      <legend>Choose a colour scheme</legend>
+      {% for key, scheme in schemes.items() %}
+      <label class="check scheme">
+        <input type="radio" name="theme" value="{{ key }}"{% if key == scheme_in_use %} checked{% endif %}>
+        <span class="swatch" data-theme-sample="{{ key }}" aria-hidden="true"></span>
+        <span>{{ scheme[0] }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <button type="submit">Save colour scheme</button>
+  </form>
+</section>
+<section class="panel">
   <h2>Favicon</h2>
   <p>The small picture a browser shows on the tab and in bookmarks. Upload a PNG, and the app makes the icon from it. Anyone who can reach the app can see it.</p>
   {% if favicon %}

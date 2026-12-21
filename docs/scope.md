@@ -32,7 +32,7 @@ Two people, each with their own login. Every change records who made it and when
 ### Stock
 
 - Components with part number, description, package, location, quantity, reorder level and average cost. All of part number, description, package and location are required.
-- The Receive stock form takes a Quantity and a Price Each (in pounds, held to the penny), and updates the average cost.
+- The Receive stock form takes a Quantity and a Price each (in pounds, held to the penny), and updates the average cost.
 - Using a part on a repair deducts it from stock and records the cost at that moment. Stock cannot go below zero.
 - A low-stock list shows what to reorder, with a count on the Reports page.
 - A component can be deleted only if it was never used on a repair. Its own stock movements and document links go with it. One that has been used cannot be deleted, so the history of a finished repair stays whole.
@@ -50,7 +50,6 @@ Two people, each with their own login. Every change records who made it and when
 - The app produces the image as it reads (320 x 96 pixels). The Label box on an item or stock page holds its heading and the picture, and a Print label button once a printer is set up. The button sends the label straight to the printer. Without a printer, save the picture and print it from the Nelko app. The picture's own address also offers it as a download if `?download=1` is added.
 - **Label printer.** The Nelko P21 prints over Bluetooth from the host. The printer is paired with the host once, and its address and print darkness are saved in a Label printer panel on the Config page. A Check the printer button reports whether it is ready and its battery, and prints nothing. A printer that is not ready (lid open, no labels, too hot) is explained in plain words. Only one label prints at a time. It cannot be used from a Mac, which has no way to open the connection, and there the button is not shown.
 - A USB barcode scanner types the code into the search box and presses Enter. An Item ID, an `R-` code or a `C-` code opens that record. A code that matches nothing says so. Anything else is an ordinary search.
-- **Scan page** (`/scan`, a Scan link in the header, access key g). One field that is focused when the page opens, and again after a scan that found nothing. A known code opens the record. Anything else shows an error and does not search. It uses no JavaScript, so the field is not re-focused if a click moves it away.
 - The Add and Edit forms for items and components, and the receive-stock and stock-check forms, ignore Enter, so a scan into a field does not save the form.
 
 ### Search, lists and export
@@ -62,7 +61,8 @@ Two people, each with their own login. Every change records who made it and when
 
 ### Config and branding
 
-- **Config page** (`/config`, from a link in the header). It has the sign-in logo, an About panel and a link to the Host page.
+- **Config page** (`/config`, from a link in the header). It has the colour scheme, the sign-in logo, the favicon, the label printer, the HTTPS certificate, an About panel and a link to the Host page.
+- **Colour scheme.** Choose one of seven schemes (Slate, the original, Blue, Teal, Green, Purple, Burgundy or Charcoal) on the Config page. It changes the header, buttons, highlights, tags and page background, for everyone who signs in and on the sign-in page. Colours that carry meaning, such as green for done and red for a loss, do not change. Every scheme keeps text readable (at least 4.5 to 1 contrast). It is a setting in the database, so it is backed up.
 - **Sign-in logo.** Upload a JPEG, PNG or WebP picture of up to 2 MB, and it is shown above the sign-in form. It is shrunk to fit inside 600 x 300 dots, and a clear background is kept. It can be replaced or removed. Anyone who can reach the app can see it, because the sign-in page is shown before anyone signs in. It is stored in the database, so it is backed up.
 - **About.** The licence (MIT) and copyright line, with the full licence text to read, what this copy runs on (Python, Flask, Pillow, SQLite and database versions), and the main parts the app is built with and their licences.
 - **Favicon.** Upload a PNG on the Config page and the app makes the browser tab icon from it (16, 32 and 48 dots in an ICO, and a 192 dot PNG). It needs to be at least 48 dots on its longest side, and a picture that is not square is centred on a clear square. It can be replaced or removed. Like the logo it is public and stored in the database, so it is backed up.

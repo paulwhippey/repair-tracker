@@ -23,7 +23,7 @@
   {{ field('min_quantity', 'Reorder level', 'Warn when stock falls to this number. Leave at 0 for no warning.') }}
   {% if not component %}
   {{ field('quantity', 'Quantity in stock now') }}
-  {{ field('unit_cost', 'Cost of one part (£)', 'Held to the nearest penny.') }}
+  {{ field('unit_cost', 'Price each (£)', 'Held to the nearest penny.') }}
   {% endif %}
   <button type="submit">Save</button>
 </form>

@@ -194,7 +194,7 @@ def test_uploading_shows_it_and_links_it_from_every_page(signed_in, app):
     assert "Favicon updated" in page(response)
     html = page(signed_in.get("/config"))
     assert "The current favicon" in html and "Remove the favicon" in html
-    for url in ("/items", "/stock", "/documents", "/reports", "/config", "/scan"):
+    for url in ("/items", "/stock", "/documents", "/reports", "/config"):
         text = page(signed_in.get(url))
         assert re.search(r'<link rel="icon" href="/favicon\.ico\?v=[0-9a-f]{12}"', text), url
         assert re.search(r'href="/branding/favicon\.png\?v=[0-9a-f]{12}"', text), url
