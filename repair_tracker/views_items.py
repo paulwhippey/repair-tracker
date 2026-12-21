@@ -244,6 +244,12 @@ def upload_photos(item_id: int):
         ext, mime = kind
         sha = images.store(current_app.config["UPLOAD_DIR"], data, ext)
         items.add_photo(db, g.user["id"], item_id, sha, ext, mime, len(data))
+        try:
+            # Made now so the page the person lands on loads quickly. If it cannot be, the
+            # page falls back to the full size picture.
+            images.ensure_thumbnail(current_app.config["UPLOAD_DIR"], sha, ext)
+        except (images.ThumbnailError, OSError):
+            pass
         saved += 1
     if saved:
         flash(f"{saved} photo{'s' if saved != 1 else ''} added.", "success")
@@ -261,6 +267,27 @@ def show_photo(photo_id: int):
     response = send_file(path, mimetype=row["mime"])
     # Even if a file were not really an image, the browser must not run it as a page.
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return response
+
+
+@bp.route("/photos/<int:photo_id>/thumb")
+def show_photo_thumbnail(photo_id: int):
+    """A small version of a photo. If one cannot be made, the full size photo is sent instead."""
+    row = get_db().execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
+    if row is None:
+        abort(404)
+    upload_dir = current_app.config["UPLOAD_DIR"]
+    if not images.path_for(upload_dir, row["sha256"], row["ext"]).is_file():
+        abort(404)
+    try:
+        path = images.ensure_thumbnail(upload_dir, row["sha256"], row["ext"])
+    except (images.ThumbnailError, OSError):
+        return redirect(url_for("items.show_photo", photo_id=photo_id))
+    response = send_file(path, mimetype="image/jpeg")
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    # The browser may keep it, but must ask whether it has changed each time, which costs a
+    # few bytes. A thumbnail is named by the photo's hash, so a different photo is a new file.
+    response.headers["Cache-Control"] = "private, no-cache"
     return response
 
 

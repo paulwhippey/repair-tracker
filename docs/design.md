@@ -77,7 +77,19 @@ All the steps run in one database transaction that takes the write lock first (`
 - **`stages.build`** takes the status, history, today's date and the time zone, and returns plain data for each stage (state, date, days). It says nothing about what can be clicked, and a test checks that. Dates are UK time, and days are calendar days. A stage entered twice counts from the first time.
 - State is not shown by colour alone. Finished stages have a tick and hidden text, the current stage has `aria-current="step"`, and the section has an `aria-label`.
 - **Changing status** uses the drop-down below the bar. It carries the CSRF token and the status the person was looking at, so a stale page is refused. When Sold is a choice it also takes the sale price and date, and when Scrapped is a choice a note says it is final. The rules are in `items.change_status`, which refuses a move the flow forbids whatever the page shows.
+- **Photos are shown as thumbnails.** The item page shows each photo from `/photos/<id>/thumb`, a JPEG that fits inside 400 x 400 dots (sharp at the 8rem height it is shown at, even on a high resolution screen), and the link around it opens the full size picture in a new tab. A 9 MB phone photo becomes about 15 KB. The `<img>` has `loading="lazy"` so photos further down the page are fetched only when scrolled to.
 - **Links to a photo or PDF open in a new tab** (`target="_blank"` with `rel="noopener"`, and hidden text saying so). Downloads and links between app pages stay in the same tab.
+
+### Photo thumbnails
+
+`images.make_thumbnail` does the work, and `views_items.show_photo_thumbnail` serves the result.
+
+- **When.** A thumbnail is made when the photo is uploaded, so the page the person lands on loads quickly, and is also made the first time it is asked for, so photos uploaded before this existed need no migration. It is kept in `uploads/thumbs/<hash>.jpg`, named by the original's hash, so two items using the same photo share one.
+- **What it does.** It fits the picture inside 400 x 400 and never enlarges it. It turns a photo that a camera saved on its side the right way up, because the thumbnail has no orientation tag of its own, and the browser shows the original upright. Transparency goes on white, and every colour mode and format (PNG, WebP, JPEG, palette, CMYK) becomes plain RGB. Only the pixels are kept, so the location and camera details a phone writes into a photo do not reach the thumbnail. The original is never changed.
+- **Safe with bad files.** A photo with more than 64 million dots is not decoded, which would otherwise use all the memory (a 48 megapixel phone photo is well inside the limit). A damaged file, or any other failure, makes the thumbnail route redirect to the full size photo, so the page still works, only slower. The upload does not fail because a thumbnail could not be made. A JPEG is decoded at reduced size when it is going to be shrunk a lot, which makes big photos faster.
+- **Written safely.** The thumbnail is written to a temporary name and renamed, so a power cut or two requests at the same moment never leave or show half a file.
+- **Caching.** Every page is sent with `Cache-Control: no-store`, except thumbnails, which are sent as `private, no-cache`. The browser keeps them but asks each time whether they have changed, and Flask answers with a 304 and no body. Thumbnails are named by hash, so a different picture is a different file with a different tag. This matters because a photo's number can be reused after an item is deleted.
+- **Not backed up.** Thumbnails are not in `BLOB_FOLDERS`, so backups do not copy them and a restore does not need them. They are made again on demand. `delete-item` removes an item's thumbnails along with its photos.
 
 ### Documents
 
@@ -258,7 +270,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `repair_tracker/__init__.py` | Creates the app, loads the secret key, runs migrations, sets security headers |
 | `db.py` | Connections, migrations and `write_transaction` |
 | `auth.py`, `csrf.py`, `users.py` | Login, lockout, CSRF tokens, creating users |
-| `items.py`, `status.py`, `images.py` | Item rules, the status flow, photo checks and storage |
+| `items.py`, `status.py`, `images.py` | Item rules, the status flow, photo checks and storage, and photo thumbnails |
 | `stock.py`, `money.py`, `profit.py` | Stock rules, money in pence, profit |
 | `documents.py` | The PDF library, tags and document links |
 | `history.py`, `stages.py` | The status history table, and what the stage bar shows, without any web code |

@@ -157,9 +157,11 @@ def delete_item_command(
         raise click.ClickException(str(error)) from None
     removed = 0
     for sha, ext in orphans:
-        path = images.path_for(current_app.config["UPLOAD_DIR"], sha, ext)
+        upload_dir = current_app.config["UPLOAD_DIR"]
+        # The thumbnail goes too, and does not count as a photo file.
+        images.thumb_path(upload_dir, sha).unlink(missing_ok=True)
         try:
-            path.unlink()
+            images.path_for(upload_dir, sha, ext).unlink()
             removed += 1
         except FileNotFoundError:
             pass

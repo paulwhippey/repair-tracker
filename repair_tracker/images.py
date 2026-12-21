@@ -3,6 +3,11 @@
 An uploaded file is never trusted. Its type comes from its first bytes, not its name or the
 type the browser claims. It is stored under a name made from a hash of its contents, so the
 name a user gave it can never put it somewhere unexpected.
+
+Photos are also shown as small thumbnails, so a page of photos does not make the browser fetch
+and shrink full size pictures. A thumbnail is made from the original the first time it is
+wanted (or when the photo is uploaded) and kept in uploads/thumbs/, named by the original's
+hash. It can always be made again, so thumbnails are not part of the backups.
 """
 
 import hashlib
@@ -11,8 +16,17 @@ import re
 import tempfile
 from pathlib import Path
 
+from PIL import Image, ImageOps
+
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+# A thumbnail fits inside this many dots square. The page shows them 8rem (128 dots) tall, so
+# this is sharp on a high resolution screen too.
+THUMB_SIZE = 400
+THUMB_QUALITY = 80
+# A picture with more dots than this is not decoded, because it could use all the memory.
+# A 48 megapixel phone photo is well inside it.
+MAX_THUMB_SOURCE_PIXELS = 64_000_000
 
 
 def detect(data: bytes) -> tuple[str, str] | None:
@@ -27,7 +41,7 @@ def detect(data: bytes) -> tuple[str, str] | None:
 
 
 # Which file types may be stored in which folder.
-ALLOWED_EXTENSIONS = {"photos": {"jpg", "png", "webp"}, "documents": {"pdf"}}
+ALLOWED_EXTENSIONS = {"photos": {"jpg", "png", "webp"}, "documents": {"pdf"}, "thumbs": {"jpg"}}
 
 
 def path_for(upload_dir: str, sha256: str, ext: str, folder: str = "photos") -> Path:
@@ -55,3 +69,67 @@ def store(upload_dir: str, data: bytes, ext: str, folder: str = "photos") -> str
         Path(temp_name).unlink(missing_ok=True)
         raise
     return sha
+
+
+class ThumbnailError(Exception):
+    """A thumbnail could not be made, for example because the file is damaged or too big."""
+
+
+def thumb_path(upload_dir: str, sha256: str) -> Path:
+    """Where the thumbnail of the photo with this hash is kept."""
+    return path_for(upload_dir, sha256, "jpg", folder="thumbs")
+
+
+def make_thumbnail(source: Path, target: Path) -> None:
+    """Make a small JPEG of the picture at source and write it to target.
+
+    - It fits inside THUMB_SIZE square and is never made bigger than the original.
+    - A photo that a camera saved on its side is turned the right way up, because the thumbnail
+      has no orientation tag of its own.
+    - Transparency is put on white, and any colour mode is turned into plain RGB.
+    - Nothing else from the original is kept, so the location a phone puts in a photo's
+      details does not travel to the thumbnail.
+    - The file is written to a temporary name and renamed, so a power cut or a second request
+      at the same moment never leaves or shows half a file.
+
+    Raises ThumbnailError if it cannot be done. The original is never changed.
+    """
+    try:
+        with Image.open(source) as picture:
+            width, height = picture.size
+            if width * height > MAX_THUMB_SOURCE_PIXELS:
+                raise ThumbnailError("The picture is too large to make a thumbnail of.")
+            if picture.format == "JPEG":
+                # Lets the JPEG decoder skip most of the work when shrinking a lot.
+                picture.draft("RGB", (THUMB_SIZE * 2, THUMB_SIZE * 2))
+            picture = ImageOps.exif_transpose(picture)
+            if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
+                picture = picture.convert("RGBA")
+                backdrop = Image.new("RGB", picture.size, (255, 255, 255))
+                backdrop.paste(picture, mask=picture.getchannel("A"))
+                picture = backdrop
+            elif picture.mode != "RGB":
+                picture = picture.convert("RGB")
+            picture.thumbnail((THUMB_SIZE, THUMB_SIZE), Image.Resampling.LANCZOS)
+            target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+            fd, temp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    picture.save(handle, "JPEG", quality=THUMB_QUALITY, optimize=True)
+                os.chmod(temp_name, 0o640)
+                os.replace(temp_name, target)
+            except BaseException:
+                Path(temp_name).unlink(missing_ok=True)
+                raise
+    except ThumbnailError:
+        raise
+    except Exception as error:  # Pillow raises many kinds of error for a damaged file
+        raise ThumbnailError(f"Could not make a thumbnail: {type(error).__name__}") from error
+
+
+def ensure_thumbnail(upload_dir: str, sha256: str, ext: str) -> Path:
+    """The thumbnail for a stored photo, made now if it does not exist yet."""
+    target = thumb_path(upload_dir, sha256)
+    if not target.is_file():
+        make_thumbnail(path_for(upload_dir, sha256, ext), target)
+    return target
