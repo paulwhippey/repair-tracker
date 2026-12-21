@@ -104,6 +104,7 @@ ol.stages.stopped .stage.stopped-done .marker { background: #888; color: #fff; }
 /* --- The item page: details down the left, panels on the right --- */
 .item-layout { display: grid; grid-template-columns: 24rem minmax(0, 1fr); gap: 1.25rem;
                align-items: stretch; }
+.item-wide { margin-top: 1.25rem; }
 .item-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 /* The four small panels sit in two columns, each a stack, so a short panel leaves no gap. */
 .panel-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }

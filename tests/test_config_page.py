@@ -496,14 +496,18 @@ def test_the_sign_in_form_is_in_a_centred_card(client):
     assert html.count('class="login-wrap"') == 1
     assert html.count('class="panel login-card"') == 1
     card = html.split('class="panel login-card"', 1)[1]
-    assert "<h1>Sign in</h1>" in card and 'name="username"' in card and 'name="password"' in card
+    assert (
+        "<h1>Repair Tracker: Sign In</h1>" in card
+        and 'name="username"' in card
+        and 'name="password"' in card
+    )
     assert html.index('class="login-wrap"') < html.index('class="panel login-card"')
 
 
 def test_the_logo_is_above_the_heading_inside_the_card(signed_in, app):
     upload(signed_in, picture())
     html = app.test_client().get("/login").get_data(as_text=True)
-    assert html.index('class="login-logo"') < html.index("<h1>Sign in</h1>")
+    assert html.index('class="login-logo"') < html.index("<h1>Repair Tracker: Sign In</h1>")
     assert html.index('class="panel login-card"') < html.index('class="login-logo"')
 
 
@@ -528,3 +532,10 @@ def test_other_pages_still_show_their_messages_where_they_did(signed_in):
 def test_signing_in_still_works_from_the_new_page(client, user):
     assert log_in(client, "alice", PASSWORD).status_code == 302
     assert client.get("/items").status_code == 200
+
+
+def test_the_sign_in_page_title_and_heading(client):
+    html = client.get("/login").get_data(as_text=True)
+    assert "<title>Repair Tracker: Sign In</title>" in html
+    assert "<h1>Repair Tracker: Sign In</h1>" in html
+    assert "<h1>Sign in</h1>" not in html

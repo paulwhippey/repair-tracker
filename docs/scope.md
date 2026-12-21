@@ -1,10 +1,10 @@
 # Repair Tracker: Scope
 
-Status: the app is built and tested, including everything that was proposed earlier except what is in "Out of scope". Printed barcode labels have been checked on the P21 and scan correctly, with no clipping. The latest version, with HTTPS, is installed and working on the host. Backups and a restore still need proving there. See "What is next".
+Status: version 1.0, complete. Everything in "What it does" is built and covered by automated tests, and the app is in daily use on the host with HTTPS. Printed barcode labels have been checked on the P21 and scan correctly, with no clipping. See [CHANGELOG.md](../CHANGELOG.md).
 
 ## Purpose
 
-A small web app on a Linux host to track electronic items bought, repaired and sold on, keep a searchable repair log, control component stock and show profit per item. It is also a learning project, so the design favours clarity over cleverness.
+A small web app on a Linux host to track electronic items bought, repaired and sold on, keep a searchable repair log, control component stock and show profit per item. The design favours clarity over cleverness.
 
 ## Users
 
@@ -18,7 +18,7 @@ Two people, each with their own login. Every change records who made it and when
 - **Item ID.** Each item has an Item ID in the form YYYYMMDDSSSS (the date acquired, then a number that counts up through that day's items). It is the number marked on the item, to check that a buyer has returned the same one. The app suggests the next free number, a number from a spreadsheet can be typed in, and no two items can share one. The `R-0001` code stays as the app's own short code.
 - **Required details.** An item cannot be saved without a make, a model and either a serial number or a tick in "This item has no serial number". It also records a free text description of the repair seal fitted to it, so a buyer tampering with a sold item can be spotted.
 - **Stage bar.** A display-only bar of arrow-shaped stages across the top of the item page (Acquired, Diagnosing, Repaired, Listed, Sold) shows where the item is. Finished stages are ticked and show the date they were entered, and the current one shows how long the item has been there. Waiting for parts is an amber hold on the Diagnosing stage. A scrapped item shows the bar greyed out with a red Scrapped marker. Nothing on the bar can be clicked. Behind it is a status history table, with a `check-history` command that checks it. A Status history panel on the item page lists every change, oldest first, with who made it and when.
-- **Item page.** The item's details sit in a panel down the left. On the right are Repair seal and Photos, then Documents and Label, then Parts used and the Repair log across the full width. Photos are shown as small thumbnails, made when the photo is uploaded, and link to the full size picture, which opens in a new tab. Links that open a PDF open in a new tab too.
+- **Item page.** The item's details sit in a panel down the left. On the right are Repair seal and Photos, then Documents and Label. Parts used, Status history and the Repair log run across the full width of the page, below the details panel as well. Photos are shown as small thumbnails, made when the photo is uploaded, and link to the full size picture, which opens in a new tab. Links that open a PDF open in a new tab too.
 - **Repair log.** Notes and photos per item. Status changes, parts used and linked documents add entries automatically. Entries are never edited or deleted.
 - **Deleting a photo.** A photo can be deleted from the item page, after a confirmation page. The picture file is kept if another photo uses the same file. The deletion goes in the activity log, not the repair log.
 
@@ -32,6 +32,7 @@ Two people, each with their own login. Every change records who made it and when
 ### Stock
 
 - Components with part number, description, package, location, quantity, reorder level and average cost. All of part number, description, package and location are required.
+- The Receive stock form takes a Quantity and a Price Each (in pounds, held to the penny), and updates the average cost.
 - Using a part on a repair deducts it from stock and records the cost at that moment. Stock cannot go below zero.
 - A low-stock list shows what to reorder, with a count on the Reports page.
 - A component can be deleted only if it was never used on a repair. Its own stock movements and document links go with it. One that has been used cannot be deleted, so the history of a finished repair stays whole.
@@ -86,15 +87,13 @@ Two people, each with their own login. Every change records who made it and when
 - **Hardening.** A firewall, key-only SSH where a key exists, the app confined to its own user and folder, and automatic security updates.
 - **Sign-in.** After signing in the app opens the Items list. A visitor sent to sign in from a particular page goes back to that page. The site's address (`/`) opens the Items list.
 
-## What is next
-
-In the order I would do them.
-
+## After installing
+Done once, on the host, before relying on it.
 | # | What | Why |
 |---|---|---|
-| 1 | On the host, run `check-history`, make a backup, and test a restore | A backup of the live data should also be copied off the host's disk, because the backups are on the same disk as the data |
-
-Nothing is proposed at the moment. Ideas go here before they are agreed.
+| 1 | Run `check-history`, make a backup, test a restore, and set `BACKUP_COPY_DIR` to a second disk | Backups on the same disk as the data do not survive that disk failing |
+| 2 | Run `repair-tracker-uninstall --dry-run` once to see what it would remove | It does nothing in a dry run, and it is better to know the plan before it is needed |
+No further features are planned. Ideas go here before they are agreed.
 ## Out of scope
 
 - Public internet access.

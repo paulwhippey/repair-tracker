@@ -36,8 +36,8 @@
           {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
              first submit button. This one is disabled, so Enter does nothing. #}
           <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
-            <label>How many <input name="quantity" inputmode="numeric" required size="6"></label>
-            <label>Cost of one (£) <input name="unit_cost" inputmode="decimal" value="0.00" size="8"></label>
+            <label>Quantity <input name="quantity" inputmode="numeric" required size="6"></label>
+            <label>Price Each (£) <input name="unit_cost" inputmode="decimal" value="0.00" size="8"></label>
             <label>Note <input name="note" maxlength="200"></label>
             <button type="submit">Add to stock</button>
           </form>
@@ -64,6 +64,10 @@
         </section>
       </div>
     </div>
+  </div>
+</div>
+{# The history runs the full width of the page, under the details panel too. #}
+<div class="item-wide">
     <section class="panel wide">
       <h2>History</h2>
       <table>
@@ -84,6 +88,5 @@
         </tbody>
       </table>
     </section>
-  </div>
 </div>
 {% endblock %}

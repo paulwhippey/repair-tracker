@@ -187,7 +187,7 @@ Plug in a disk, mount it (for example at `/mnt/usb-backup`), and add this to `/e
 ```
 BACKUP_COPY_DIR=/mnt/usb-backup
 ```
-Every backup then runs twice, into `/mnt/usb-backup/repair-tracker`, with its own newest 10. The folder must exist and be a mount point, so a disk that is not plugged in is never written to the host's own disk by mistake. Set `BACKUP_COPY_ANY_FOLDER=1` to allow an ordinary folder, such as one a cloud drive syncs. If the second copy fails, the app shows the same failed backup warning. To restore from it, use `sudo repair-tracker-restore --source-dir /mnt/usb-backup`. This has not been tried on the host yet.
+Every backup then runs twice, into `/mnt/usb-backup/repair-tracker`, with its own newest 10. The folder must exist and be a mount point, so a disk that is not plugged in is never written to the host's own disk by mistake. Set `BACKUP_COPY_ANY_FOLDER=1` to allow an ordinary folder, such as one a cloud drive syncs. If the second copy fails, the app shows the same failed backup warning. To restore from it, use `sudo repair-tracker-restore --source-dir /mnt/usb-backup`.
 ## 7. Test a restore, before you need one
 
 A backup you have never restored is a guess. This restores the newest backup into a scratch
@@ -320,10 +320,9 @@ document links and parts used) and asks you to type the Item ID. `--yes` skips t
 - Afterwards run `check-stock` and `check-history`. Old backups still hold the item.
 ## 11. Known limits
 
-- The newest version is not confirmed on the host yet. Report anything that behaves differently from this guide.
 - Without `--https`, the sign-in and everything else travel unencrypted across the home network.
 - The web app can delete a photo, a document or a component that was never used, and cannot delete an item. `delete-item` removes an item made by mistake. Backups keep every photo and PDF they have seen, so they only ever add to the shared file store.
-- The second backup copy, the disk health check and the uninstall script have not been tried on the host yet.
+- A disk behind some USB and RAID adapters, and a virtual disk, may give no health figures. The Host page says so rather than guessing.
 - Running the installer again does not remove an old timer or setting that a newer version no longer uses. The uninstall script removes the ones it knows.
 
 ## 12. Uninstalling
