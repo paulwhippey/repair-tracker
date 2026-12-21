@@ -5,7 +5,8 @@
 <p><a class="button" href="{{ url_for('documents.document_file', document_id=document['id']) }}" target="_blank" rel="noopener">Open PDF<span class="sr-only"> (opens in a new tab)</span></a>
    <a href="{{ url_for('documents.document_file', document_id=document['id'], download=1) }}">Download</a>
    <a href="{{ url_for('documents.edit_document', document_id=document['id']) }}">Edit details</a>
-   <a href="{{ url_for('documents.list_documents') }}">All documents</a></p>
+   <a href="{{ url_for('documents.list_documents') }}">All documents</a>
+   <a href="{{ url_for('documents.delete_document', document_id=document['id']) }}">Delete</a></p>
 <dl class="details">
   <dt>Tags</dt><dd>{% for t in document['tags'].split(',') if t %}<a class="tag" href="{{ url_for('documents.list_documents', tag=t) }}">{{ t }}</a> {% else %}-{% endfor %}</dd>
   <dt>Size</dt><dd>{{ (document['size_bytes'] / 1048576)|round(1) }} MB</dd>

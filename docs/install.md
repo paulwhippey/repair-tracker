@@ -94,6 +94,8 @@ sudo repair-tracker-admin create-user yourname
 | `/etc/repair-tracker/backup.conf` | Backup settings: the folder the backups go in, and how many to keep. |
 | `repair-tracker.service` | The web app, run by gunicorn as `repairtracker`, restarted if it fails. |
 | `repair-tracker-backup.timer` | Runs a backup 5 minutes after every start, and daily if the host stays on. |
+| `repair-tracker-smart.timer` | Checks the disks' health 10 minutes after every start, and daily. It runs as root and writes `/var/lib/repair-tracker/smart-status.json`, which the Host page reads. |
+| `repair-tracker-uninstall` | Removes it all again (see part 11). |
 
 The service runs with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
 `PrivateDevices`, no capabilities, and network access limited to ordinary network and local
@@ -179,6 +181,13 @@ burnt.** Copy `/var/backups/repair-tracker` somewhere else now and then, for exa
 disk, a laptop or a cloud drive. To keep the backups on another disk, mount it and set
 `BACKUP_DIR` in `/etc/repair-tracker/backup.conf` to its folder. Backups then go into a folder
 called `repair-tracker` inside it.
+
+### A second copy, on a USB disk
+Plug in a disk, mount it (for example at `/mnt/usb-backup`), and add this to `/etc/repair-tracker/backup.conf`:
+```
+BACKUP_COPY_DIR=/mnt/usb-backup
+```
+Every backup then runs twice, into `/mnt/usb-backup/repair-tracker`, with its own newest 10. The folder must exist and be a mount point, so a disk that is not plugged in is never written to the host's own disk by mistake. Set `BACKUP_COPY_ANY_FOLDER=1` to allow an ordinary folder, such as one a cloud drive syncs. If the second copy fails, the app shows the same failed backup warning. To restore from it, use `sudo repair-tracker-restore --source-dir /mnt/usb-backup`. This has not been tried on the host yet.
 ## 7. Test a restore, before you need one
 
 A backup you have never restored is a guess. This restores the newest backup into a scratch
@@ -236,6 +245,7 @@ sudo repair-tracker-admin check-history   # check each item's status history agr
 sudo repair-tracker-admin reindex-search  # rebuild search if it seems wrong
 sudo repair-tracker-admin host-status     # disk, memory, temperature, updates, backups
 sudo repair-tracker-admin delete-item R-0007 --user alice   # delete an item made by mistake
+sudo systemctl start repair-tracker-smart  # check the disks' health now
 sudo apt update && sudo apt upgrade       # Ubuntu security updates also happen by themselves
 ```
 
@@ -282,7 +292,17 @@ sudo repair-tracker-admin host-status           # print everything
 sudo repair-tracker-admin host-status --check   # exit with an error if anything needs attention
 ```
 A banner appears at the top of every page when a disk is 85% full or more, memory is nearly all used, the host is hot, or a restart is needed to finish an update. To turn the banner off, add `REPAIR_TRACKER_HOST_BANNER=0` to `/etc/repair-tracker/repair-tracker.env` and restart the app. Backups are on the same disk as the data unless you changed `BACKUP_DIR`, and the page says so. The backup folder is only known after the first backup has run.
+### Disk health
+
+The Host page has a Disk health section. It shows what each disk says about itself, from the last check. It says "Not checked yet" until the check has run, which is 10 minutes after the host starts, or straight away with the command above. `smartmontools` is installed for it. A virtual machine, or a disk behind some USB and RAID adapters, may give no figures, and the page says so. A warning here means copy the data off and plan to replace the disk. Serial numbers are not shown.
+### Deleting a photo, a document or a component
+
+These are done in the app, with a Delete button and then a page that says what will go and asks for confirmation. Make a backup first if unsure, because there is no undo.
+- A photo: the file is kept if another photo uses the same picture. Only the activity log notes it.
+- A document: its links and file go. Notes in repair logs keep their words without the link.
+- A component: only if it was never used on a repair. A used one cannot be deleted.
 ### Deleting an item
+
 For an item made by mistake. Make a backup first, because it cannot be undone.
 ```
 sudo repair-tracker-backup --force
@@ -302,7 +322,25 @@ document links and parts used) and asks you to type the Item ID. `--yes` skips t
 
 - The newest version is not confirmed on the host yet. Report anything that behaves differently from this guide.
 - Without `--https`, the sign-in and everything else travel unencrypted across the home network.
-- The web app cannot delete anything. `delete-item` removes an item made by mistake (see below). Documents and components cannot be deleted, and backups keep every photo and PDF they have seen, so they only ever add to the shared file store.
-- There is no uninstall script. To remove it: stop and disable the service and timer, delete the
-  unit files and `/opt/repair-tracker`, and keep or delete `/var/lib/repair-tracker` as you wish.
+- The web app can delete a photo, a document or a component that was never used, and cannot delete an item. `delete-item` removes an item made by mistake. Backups keep every photo and PDF they have seen, so they only ever add to the shared file store.
+- The second backup copy, the disk health check and the uninstall script have not been tried on the host yet.
+- Running the installer again does not remove an old timer or setting that a newer version no longer uses. The uninstall script removes the ones it knows.
+
+## 12. Uninstalling
+See what would happen first:
+```
+sudo repair-tracker-uninstall --dry-run
+sudo repair-tracker-uninstall
+```
+It removes the services and timers, `/opt/repair-tracker`, the `repair-tracker-*` commands and `/etc/repair-tracker`. If `--https` was used and a Caddyfile existed before, that one is put back. Otherwise Caddy's file is removed and Caddy is stopped. **The data and the backups are kept.** The packages the installer added stay installed.
+
+| Option | What it does |
+|---|---|
+| `--delete-data` | Also deletes `/var/lib/repair-tracker` and the `repairtracker` user. Cannot be undone. |
+| `--delete-backups` | Also deletes the backups, and the second copy if one is set. Cannot be undone. |
+| `--lan CIDR` | Also removes the firewall rules the installer added for that network (ports 80, 443 and the app's, `--port` if it was changed). The SSH rule and the firewall stay on. |
+| `--restore-ssh` | Also removes the SSH settings that turned off passwords and root login. This makes the host less safe. |
+| `--yes` | Does not ask. With the delete options this counts as the confirmation. |
+
+Deleting data or backups asks you to type a phrase, unless `--yes` is given. With no terminal and no `--yes` the script stops.
 - The firewall rules are for IPv4 sources. Incoming IPv6 is blocked by default.

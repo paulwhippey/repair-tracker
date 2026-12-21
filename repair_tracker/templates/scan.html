@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Scan a label - Repair Tracker{% endblock %}
+{% block flashes %}{% endblock %}
+{% block content %}
+<div class="scan-wrap">
+  <h1>Scan a label</h1>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+  {% if problem %}
+  <p class="flash error" role="alert">{{ problem }}</p>
+  {% endif %}
+  <form method="get" action="{{ url_for('search.scan') }}">
+    <label>Scan the barcode on an item or a part
+      <input class="scan-input" name="code" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" aria-label="Scan a label">
+    </label>
+  </form>
+  <p class="note">The scanner types the code and presses Enter, which opens the item or part. Nothing else on this page takes typing, so a scan cannot land in the wrong box. If the cursor is lost, click in the box.</p>
+</div>
+{% endblock %}

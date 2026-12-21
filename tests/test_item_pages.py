@@ -109,7 +109,8 @@ def test_item_list_filters_by_status(signed_in):
         f"/items/{first}/status",
         {"from_status": "acquired", "new_status": "diagnosing"},
     )
-    diagnosing = signed_in.get("/items?status=diagnosing").get_data(as_text=True)
+    html = signed_in.get("/items?status=diagnosing").get_data(as_text=True)
+    diagnosing = html.split("<tbody>", 1)[1]  # the rows, not the Make drop-down above them
     assert "Radio one" in diagnosing
     assert "Radio two" not in diagnosing
     assert signed_in.get("/items?status=bogus").status_code == 400
@@ -666,7 +667,7 @@ def test_an_empty_item_form_is_refused_with_a_message_for_each_missing_detail(si
     response = post(signed_in, "/items/new", {})
     assert response.status_code == 400
     html = response.get_data(as_text=True)
-    for message in ("Enter the make.", "Enter the model.", "Enter the serial number."):
+    for message in ("Enter the make.", "Enter the model.", "Enter the serial number, or tick"):
         assert message in html
 
 
@@ -686,7 +687,10 @@ def test_an_item_cannot_be_saved_with_those_details_removed(signed_in):
 
 def test_the_item_form_marks_the_required_fields_for_the_browser_too(signed_in):
     html = signed_in.get("/items/new").get_data(as_text=True)
-    for name in ("make", "model", "serial_number"):
+    for name in ("make", "model"):
         tag = re.search(rf'<input name="{name}"[^>]*>', html).group(0)
         assert " required" in tag, name
+    # The serial number is checked by the server instead, because the box that says there is
+    # none has to be able to stand in for it, and the page has no script to switch that over.
+    assert " required" not in re.search(r'<input name="serial_number"[^>]*>', html).group(0)
     assert " required" not in re.search(r'<input name="purchase"[^>]*>', html).group(0)

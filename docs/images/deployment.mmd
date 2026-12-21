@@ -14,6 +14,8 @@ flowchart LR
     B["backup.sh as root<br/>makes the backup folder"]
     K["backup tool as repairtracker"]
     U["/var/backups/repair-tracker<br/>backups on the local disk"]
+    X["Optional second folder<br/>such as a USB disk"]
+    SM["disk health timer<br/>smart-check.py as root"]
   end
   P -->|"HTTPS"| FW --> C
   C -->|"plain HTTP, this host only"| G
@@ -24,4 +26,6 @@ flowchart LR
   B -->|"makes folder"| U
   K -->|"writes backups"| U
   K -.->|"status file"| D
+  K -.->|"second copy, if set"| X
+  SM -.->|"smartctl, writes smart-status.json"| D
   G -.->|"reads status file, shows a warning"| D

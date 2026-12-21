@@ -24,7 +24,7 @@ LABELS = {
 TRANSITIONS = {
     "acquired": {"diagnosing"},
     "diagnosing": {"waiting_for_parts", "repaired", "scrapped"},
-    "waiting_for_parts": {"diagnosing"},
+    "waiting_for_parts": {"diagnosing", "scrapped"},
     "repaired": {"listed"},
     "listed": {"sold"},
     "sold": set(),

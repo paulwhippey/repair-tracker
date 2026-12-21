@@ -12,7 +12,28 @@
   <a href="{{ url_for('items.list_items', status=s, **keep) }}"{% if status_filter == s %} aria-current="true"{% endif %}>{{ s|status_label }}</a>
   {% endfor %}
 </p>
+<form class="inline item-filter" method="get" action="{{ url_for('items.list_items') }}" aria-label="Filter the items">
+  {# What is already chosen stays chosen when the filter is applied. #}
+  {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+  {% if 'sort' in keep %}<input type="hidden" name="sort" value="{{ keep['sort'] }}"><input type="hidden" name="dir" value="{{ keep['dir'] }}">{% endif %}
+  <label>Make
+    <select name="make">
+      <option value="">All makes</option>
+      {% for name in makes %}
+      <option value="{{ name }}"{% if filters.get('make') and filters['make']|lower == name|lower %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Acquired from <input type="date" name="from" value="{{ filters.get('from', '') }}"></label>
+  <label>to <input type="date" name="to" value="{{ filters.get('to', '') }}"></label>
+  <button type="submit">Filter</button>
+  {% if filtered %}<a href="{{ url_for('items.list_items', **({'status': status_filter} if status_filter else {})) }}">Clear the filter</a>{% endif %}
+</form>
+{% if backwards %}
+<p class="flash error" role="alert">The From date is after the To date, so no item can match.</p>
+{% endif %}
 {% if rows %}
+<p class="note" id="count">Showing {{ first }} to {{ last }} of {{ total }} item{{ 's' if total != 1 }}{% if filtered %} that match{% endif %}.</p>
 <table class="sortable">
   <thead><tr>{% for head in heads %}{{ sort_th(head) }}{% endfor %}</tr></thead>
   <tbody>
@@ -22,7 +43,7 @@
     <td><a href="{{ url_for('items.show_item', item_id=row['id']) }}">{{ row['item_ref'] }}</a></td>
     <td>{{ row['make'] }}</td>
     <td>{{ row['model'] }}</td>
-    <td>{{ row['serial_number'] }}</td>
+    <td>{{ row['serial_number'] }}{% if not row['serial_number'] and row['no_serial'] %}<em>none</em>{% endif %}</td>
     <td><span class="badge {{ row['status'] }}">{{ row['status']|status_label }}</span></td>
     <td>{{ row['acquired_on'] }}</td>
     <td>{{ row['sold_on'] or '' }}</td>
@@ -32,7 +53,14 @@
   {% endfor %}
   </tbody>
 </table>
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages of items">
+  {% if page > 1 %}<a href="{{ url_for('items.list_items', page=page - 1, **page_args) }}" rel="prev">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('items.list_items', page=page + 1, **page_args) }}" rel="next">Next</a>{% endif %}
+</nav>
+{% endif %}
 {% else %}
-<p>No items to show.</p>
+<p>{% if filtered or status_filter %}No items match.{% else %}No items to show.{% endif %}</p>
 {% endif %}
 {% endblock %}

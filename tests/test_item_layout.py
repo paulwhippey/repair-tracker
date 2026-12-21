@@ -108,7 +108,8 @@ def test_the_profit_appears_in_the_left_panel_once_sold(signed_in):
 def test_every_other_part_is_a_panel_on_the_right_in_order(signed_in):
     html = page(signed_in, add_item(signed_in))
     assert headings(right_side(html)) == [
-        "Repair seal", "Photos", "Documents", "Label", "Parts used", "Repair log",
+        "Repair seal", "Photos", "Documents", "Label", "Parts used", "Status history",
+        "Repair log",
     ]  # fmt: skip
 
 
@@ -123,6 +124,7 @@ def test_nothing_is_missing_or_shown_twice(signed_in):
         "Documents",
         "Label",
         "Parts used",
+        "Status history",
         "Repair log",
     ):
         assert every.count(name) == 1, f"{name} appears {every.count(name)} times"
@@ -149,13 +151,13 @@ def test_the_two_columns_of_small_panels_hold_the_right_panels(signed_in):
     assert headings(columns[1].split('<section class="panel wide">')[0]) == ["Documents", "Label"]
 
 
-def test_parts_used_and_the_repair_log_are_full_width_below_the_columns(signed_in):
+def test_parts_used_history_and_the_repair_log_are_full_width_below_the_columns(signed_in):
     html = page(signed_in, add_item(signed_in))
     right = right_side(html)
     assert right.index("</div>\n    </div>") < right.index('<section class="panel wide">')
-    assert right.count('<section class="panel wide">') == 2
+    assert right.count('<section class="panel wide">') == 3
     wide = right.split('<section class="panel wide">')[1:]
-    assert headings(wide[0]) == ["Parts used"] and headings(wide[1]) == ["Repair log"]
+    assert [headings(w) for w in wide] == [["Parts used"], ["Status history"], ["Repair log"]]
 
 
 # --- well-formed ----------------------------------------------------------------------

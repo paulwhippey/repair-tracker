@@ -58,6 +58,51 @@ def sorted_items(db, status_filter, column: Column, direction: str) -> list[dict
     return sorting.sort_rows(item_rows(db, status_filter), column, direction)
 
 
+PAGE_SIZE = 50
+
+
+def makes(db: sqlite3.Connection) -> list[str]:
+    """The makes there are, for the filter's drop-down. Spellings that differ only in capitals,
+    accents or spaces are one make, shown as the one that was used most (the first if tied)."""
+    counts: dict[str, dict[str, int]] = {}
+    for row in db.execute("SELECT make FROM items WHERE trim(make) <> '' ORDER BY id"):
+        shown = row["make"].strip()
+        counts.setdefault(text_key(shown), {}).setdefault(shown, 0)
+        counts[text_key(shown)][shown] += 1
+    chosen = [max(spellings, key=spellings.get) for spellings in counts.values()]
+    return sorted(chosen, key=text_key)
+
+
+def filter_items(
+    rows: list[dict], make: str | None, date_from: str | None, date_to: str | None
+) -> list[dict]:
+    """Keep the items of one make (ignoring capitals and accents) and acquired from one date to
+    another, both ends included. A filter that is not given keeps everything."""
+    wanted = text_key(make) if make else None
+    kept = []
+    for row in rows:
+        if wanted is not None and text_key(row["make"]) != wanted:
+            continue
+        if date_from and row["acquired_on"] < date_from:
+            continue
+        if date_to and row["acquired_on"] > date_to:
+            continue
+        kept.append(row)
+    return kept
+
+
+def paginate(rows: list, page: int, size: int = PAGE_SIZE) -> tuple[list, int, int]:
+    """One page of rows. Returns (the rows, the page number actually shown, how many pages).
+
+    A page past the end shows the last one, so a link kept from a longer list still works.
+    There is always at least one page, even when there are no rows.
+    """
+    pages = max(1, -(-len(rows) // size))
+    page = min(max(page, 1), pages)
+    start = (page - 1) * size
+    return rows[start : start + size], page, pages
+
+
 # --- stock ----------------------------------------------------------------------------
 
 STOCK_COLUMNS = (

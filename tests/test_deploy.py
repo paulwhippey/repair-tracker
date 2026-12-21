@@ -40,9 +40,18 @@ echo "flock $*" >> "$FAKE_LOG"
 if [ "${FAKE_FLOCK_BUSY:-0}" = 1 ]; then exit 1; fi
 exit 0
 """,
+    "mountpoint": """
+echo "mountpoint $*" >> "$FAKE_LOG"
+if [ "${FAKE_MOUNTPOINT:-1}" = 1 ]; then exit 0; else exit 1; fi
+""",
     "runuser": """
 # runuser -u USER -- command...   Run the command as the current user, as a test cannot switch.
 echo "runuser $2 $*" >> "$FAKE_LOG"
+# A backup into the folder named here fails, the way a full or failing disk would.
+if [ -n "${FAKE_FAIL_DEST:-}" ] && printf '%s\n' "$*" | grep -q -- "--dest $FAKE_FAIL_DEST"; then
+  echo "Error: The disk is full." >&2
+  exit 3
+fi
 shift 3
 exec "$@"
 """,
@@ -838,3 +847,396 @@ def test_set_env_keeps_the_files_mode(tmp_path):
     code = f"DRY_RUN=0\n{shell_function('set_env')}\nset_env {env} A 2\n"
     run_shell(code, tmp_path)
     assert env.read_text() == "A=2\n" and (env.stat().st_mode & 0o777) == 0o640
+
+
+# --- the second copy of the backups ---------------------------------------------------
+
+
+@pytest.fixture
+def second(host):
+    """A second backup place, as a mounted disk would be, named in the config."""
+    folder = host.tmp / "usb"
+    folder.mkdir()
+    host.config.write_text(host.config.read_text() + f"BACKUP_COPY_DIR={folder}\n")
+    host.copy = folder
+    return host
+
+
+def runs(host):
+    return [c for c in host.calls() if c.startswith("runuser") and "repair_tracker.backup run" in c]
+
+
+def test_without_a_second_place_there_is_one_backup_and_the_old_behaviour(host):
+    assert host.run("backup.sh").returncode == 0
+    assert len(runs(host)) == 1 and "mountpoint" not in commands(host.calls())
+
+
+def test_a_second_place_gets_its_own_complete_backup(second):
+    result = second.run("backup.sh")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Second copy finished." in result.stdout and "Backup finished." in result.stdout
+    assert len(runs(second)) == 2
+    for place in (second.backups, second.copy):
+        names = backup.list_generations(place)
+        assert len(names) == 1
+        assert backup.verify_generation(place, names[0]) == []
+    assert second.status()["ok"] is True
+    assert (second.copy / backup.ROOT_NAME).is_dir()
+
+
+def test_the_second_copy_does_not_change_what_the_app_is_told(second):
+    second.run("backup.sh")
+    status = second.status()
+    assert status["dest"] == str(second.backups)  # the first backup's place, not the second
+    assert "No new backup" not in status["message"]
+
+
+def test_the_second_copy_asks_the_disk_check_and_hands_the_folder_to_the_app_user(second):
+    second.run("backup.sh")
+    assert f"mountpoint -q {second.copy}" in second.calls()
+    assert any(
+        c.startswith("chown -R nobody:nobody") and str(second.copy) in c for c in second.calls()
+    )
+
+
+def test_a_second_place_that_is_not_there_is_never_made_and_the_first_backup_stands(second):
+    second.copy.rmdir()
+    result = second.run("backup.sh")
+    assert result.returncode == 1
+    assert not second.copy.exists()  # a missing disk's folder must not appear on the host's disk
+    assert len(backup.list_generations(second.backups)) == 1
+    status = second.status()
+    assert status["ok"] is False
+    assert "second copy was not" in status["message"] and "was not found" in status["message"]
+    assert "plugged in" in status["message"]
+
+
+def test_a_folder_that_is_not_a_mounted_disk_is_refused_and_left_empty(second):
+    result = second.run("backup.sh", extra_env={"FAKE_MOUNTPOINT": "0"})
+    assert result.returncode == 1
+    assert list(second.copy.iterdir()) == []
+    assert "not a mounted disk" in second.status()["message"]
+    assert len(backup.list_generations(second.backups)) == 1
+
+
+def test_an_ordinary_folder_is_allowed_when_the_config_says_so(second):
+    second.config.write_text(second.config.read_text() + "BACKUP_COPY_ANY_FOLDER=1\n")
+    result = second.run("backup.sh", extra_env={"FAKE_MOUNTPOINT": "0"})
+    assert result.returncode == 0 and len(backup.list_generations(second.copy)) == 1
+    assert "mountpoint" not in commands(second.calls())
+
+
+def test_the_same_folder_twice_is_refused(host):
+    host.config.write_text(host.config.read_text() + f"BACKUP_COPY_DIR={host.backups}\n")
+    result = host.run("backup.sh")
+    assert result.returncode == 1
+    assert "same folder as BACKUP_DIR" in host.status()["message"]
+    assert len(runs(host)) == 1
+
+
+def test_a_failure_in_the_second_copy_is_shown_with_its_reason(second):
+    result = second.run("backup.sh", extra_env={"FAKE_FAIL_DEST": str(second.copy)})
+    assert result.returncode == 1
+    status = second.status()
+    assert status["ok"] is False
+    assert status["message"] == (
+        "The backup was made, but the second copy was not: Error: The disk is full."
+    )
+    assert len(backup.list_generations(second.backups)) == 1  # the first one was kept
+
+
+def test_the_warning_clears_the_next_time_both_backups_work(second):
+    second.run("backup.sh", extra_env={"FAKE_MOUNTPOINT": "0"})
+    assert second.status()["ok"] is False
+    time.sleep(1.1)
+    assert second.run("backup.sh", "--force").returncode == 0
+    assert second.status()["ok"] is True
+    assert len(backup.list_generations(second.copy)) == 1
+
+
+def test_a_failed_first_backup_is_not_followed_by_a_second_copy(second):
+    (second.data / backup.DB_NAME).unlink()
+    assert second.run("backup.sh").returncode == 1
+    assert len(runs(second)) == 1 and "mountpoint" not in commands(second.calls())
+    assert list((second.copy).iterdir()) == []
+
+
+def test_force_applies_to_both_copies_and_each_keeps_its_own_generations(second):
+    second.config.write_text(second.config.read_text() + "KEEP_GENERATIONS=1\n")
+    second.run("backup.sh")
+    time.sleep(1.1)
+    assert second.run("backup.sh", "--force").returncode == 0
+    for place in (second.backups, second.copy):
+        assert len(backup.list_generations(place)) == 1, place  # pruned to 1 in each
+    assert all("--force" in c for c in runs(second)[2:])
+
+
+def test_a_backup_skipped_for_being_recent_is_skipped_in_both_places(second):
+    second.run("backup.sh")
+    again = second.run("backup.sh")
+    assert again.returncode == 0
+    assert len(backup.list_generations(second.backups)) == 1
+    assert len(backup.list_generations(second.copy)) == 1
+
+
+def test_a_restore_can_come_from_the_second_copy(second):
+    second.run("backup.sh")
+    scratch = second.tmp / "scratch"
+    result = second.run(
+        "restore.sh", "--yes", "--source-dir", str(second.copy), "--data-dir", str(scratch)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (scratch / backup.DB_NAME).exists()
+
+
+def test_the_example_config_explains_the_second_place_and_leaves_it_off():
+    example = (DEPLOY / "backup.conf.example").read_text()
+    assert "# BACKUP_COPY_DIR=/mnt/backup-usb" in example
+    assert "\nBACKUP_COPY_DIR=" not in example  # off until someone turns it on
+    library = (DEPLOY / "lib.sh").read_text()
+    assert "BACKUP_COPY_DIR=\n" in library and "BACKUP_COPY_ANY_FOLDER=0" in library
+
+
+# --- uninstall.sh -----------------------------------------------------------------------
+UNIT_NAMES = [
+    "repair-tracker.service",
+    "repair-tracker-backup.service",
+    "repair-tracker-backup.timer",
+    "repair-tracker-smart.service",
+    "repair-tracker-smart.timer",
+]
+
+
+@pytest.fixture
+def installed(host):
+    """The host after an install: program, settings, units, commands, Caddy and SSH files."""
+    t = host.tmp
+    fake = t / "bin"
+    for name, body in {
+        "id": 'if [ "$1" = -u ]; then echo 0; else exit 0; fi',
+        "ufw": 'echo "ufw $*" >> "$FAKE_LOG"',
+        "userdel": 'echo "userdel $*" >> "$FAKE_LOG"',
+    }.items():
+        (fake / name).write_text("#!/bin/sh\n" + body + "\n")
+        (fake / name).chmod(0o755)
+    prefix, conf, units, local = (
+        t / "opt/repair-tracker",
+        t / "etc/repair-tracker",
+        t / "units",
+        t / "local",
+    )
+    for folder in (prefix / "app", prefix / "bin", conf, units, local, t / "caddy", t / "sshd"):
+        folder.mkdir(parents=True)
+    (prefix / "bin/backup.sh").write_text("x")
+    (conf / "repair-tracker.env").write_text("SECRET_KEY=x\n")
+    for unit in UNIT_NAMES:
+        (units / unit).write_text("[Unit]\n")
+    for command in ("backup", "restore", "admin", "uninstall"):
+        (local / f"repair-tracker-{command}").symlink_to(prefix / "bin/backup.sh")
+    (local / "repair-tracker-other").symlink_to(prefix / "bin/backup.sh")
+    (t / "caddy/Caddyfile").write_text("# Managed by Repair Tracker\nx\n")
+    (t / "sshd/10-repair-tracker.conf").write_text("PasswordAuthentication no\n")
+    # The data folder is named as it is on a real host, which the script insists on.
+    real = t / "lib/repair-tracker"
+    real.parent.mkdir()
+    host.data.rename(real)
+    host.config.write_text(host.config.read_text().replace(str(host.data), str(real)))
+    host.data = real
+    host.run("backup.sh", "--force")
+    host.prefix, host.conf, host.units, host.local = prefix, conf, units, local
+    host.env.update(
+        REPAIR_TRACKER_PREFIX=str(prefix),
+        REPAIR_TRACKER_CONF_DIR=str(conf),
+        REPAIR_TRACKER_UNIT_DIR=str(units),
+        REPAIR_TRACKER_LOCAL_BIN=str(local),
+        REPAIR_TRACKER_CADDYFILE=str(t / "caddy/Caddyfile"),
+        REPAIR_TRACKER_SSHD_CONF=str(t / "sshd/10-repair-tracker.conf"),
+    )
+    host.config.write_text(host.config.read_text() + "SERVICE_USER=repairtracker\n")
+    return host
+
+
+def test_uninstall_dry_run_changes_nothing(installed):
+    result = installed.run("uninstall.sh", "--dry-run", "--delete-data", "--delete-backups")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert installed.prefix.exists() and installed.data.exists() and installed.backups.exists()
+    steps = planned(result)
+    assert any(s.startswith("systemctl disable --now repair-tracker-smart.timer") for s in steps)
+    assert any(s.startswith("rm -rf") and s.endswith("opt/repair-tracker") for s in steps)
+    assert not any("--- " in s for s in steps)
+    assert not any(c.startswith("systemctl") for c in installed.calls())
+
+
+def test_uninstall_removes_the_program_and_keeps_data_and_backups(installed):
+    result = installed.run("uninstall.sh", "--yes")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert not installed.prefix.exists() and not installed.conf.exists()
+    assert not any(installed.units.iterdir())
+    assert not any(
+        p.name.startswith("repair-tracker-")
+        for p in installed.local.iterdir()
+        if p.name != "repair-tracker-other"
+    )
+    assert installed.data.exists() and (installed.data / backup.DB_NAME).exists()
+    assert (installed.backups / "repair-tracker").exists()
+    calls = installed.calls()
+    for unit in UNIT_NAMES:
+        assert f"systemctl disable --now {unit}" in calls
+    assert "systemctl daemon-reload" in calls
+    assert not any(c.startswith("userdel") for c in calls)
+    assert "Kept the data" in result.stdout
+
+
+def test_uninstall_leaves_a_link_that_is_not_its_own(installed):
+    other = installed.tmp / "elsewhere.sh"
+    other.write_text("x")
+    (installed.local / "repair-tracker-backup").unlink()
+    (installed.local / "repair-tracker-backup").symlink_to(other)
+    installed.run("uninstall.sh", "--yes")
+    assert (installed.local / "repair-tracker-backup").is_symlink()
+    assert not (installed.local / "repair-tracker-admin").exists()
+
+
+def test_uninstall_without_yes_or_a_terminal_changes_nothing(installed):
+    result = installed.run("uninstall.sh")
+    assert result.returncode == 1
+    assert installed.prefix.exists() and installed.units.joinpath(UNIT_NAMES[0]).exists()
+    assert not any(c.startswith("systemctl") for c in installed.calls())
+
+
+def test_uninstall_deletes_data_and_backups_only_when_asked(installed):
+    result = installed.run("uninstall.sh", "--yes", "--delete-data", "--delete-backups")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert not installed.data.exists()
+    assert not (installed.backups / "repair-tracker").exists()
+    assert any(c.startswith("userdel repairtracker") for c in installed.calls())
+
+
+def test_uninstall_deletes_one_kind_at_a_time(installed):
+    installed.run("uninstall.sh", "--yes", "--delete-backups")
+    assert installed.data.exists() and not (installed.backups / "repair-tracker").exists()
+    assert not any(c.startswith("userdel") for c in installed.calls())
+
+
+def test_deleting_data_without_yes_or_a_terminal_stops_before_anything_changes(installed):
+    result = installed.run("uninstall.sh", "--delete-data")
+    assert result.returncode == 1
+    assert installed.data.exists() and installed.prefix.exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "openpty"), reason="needs a pseudo terminal")
+def test_deleting_data_needs_the_phrase_typed(installed):
+    import pty
+
+    def attempt(typed):
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(installed.tmp)
+            os.execvpe(
+                "bash", ["bash", str(DEPLOY / "uninstall.sh"), "--delete-data"], {**installed.env}
+            )
+        os.read(fd, 4096)
+        for line in typed:
+            os.write(fd, line.encode())
+            time.sleep(0.5)
+        output = b""
+        try:
+            while chunk := os.read(fd, 4096):
+                output += chunk
+        except OSError:
+            pass
+        os.waitpid(pid, 0)
+        return output.decode()
+
+    attempt(["y\n", "yes\n"])
+    assert installed.data.exists()
+    attempt(["y\n", "delete my data\n"])
+    assert not installed.data.exists()
+
+
+def test_second_copy_folder_backups_go_too(installed):
+    second = installed.tmp / "usb"
+    (second / "repair-tracker").mkdir(parents=True)
+    installed.config.write_text(installed.config.read_text() + f"BACKUP_COPY_DIR={second}\n")
+    installed.run("uninstall.sh", "--yes", "--delete-backups")
+    assert second.exists() and not (second / "repair-tracker").exists()
+
+
+def test_uninstall_never_deletes_a_folder_that_is_not_its_own(installed):
+    precious = installed.tmp / "photos"
+    precious.mkdir()
+    (precious / "keep.txt").write_text("x")
+    installed.config.write_text(installed.config.read_text() + f"DATA_DIR={precious}\n")
+    result = installed.run("uninstall.sh", "--yes", "--delete-data")
+    assert (precious / "keep.txt").exists()
+    assert "not a folder named repair-tracker" in result.stdout
+
+
+def test_uninstall_refuses_a_relative_or_dotted_path(installed):
+    (installed.tmp / "x").mkdir()
+    (installed.tmp / "repair-tracker").mkdir()
+    for bad in ("data/repair-tracker", f"{installed.tmp}/x/../repair-tracker"):
+        installed.config.write_text(installed.config.read_text() + f"DATA_DIR={bad}\n")
+        result = installed.run("uninstall.sh", "--dry-run", "--delete-data")
+        assert not any(s.startswith("rm -rf") and bad in s for s in planned(result))
+
+
+def test_uninstall_puts_back_the_caddyfile_that_was_there(installed):
+    caddy = installed.tmp / "caddy/Caddyfile"
+    (installed.tmp / "caddy/Caddyfile.pre-repair-tracker").write_text("# mine\n")
+    installed.run("uninstall.sh", "--yes")
+    assert caddy.read_text() == "# mine\n"
+    assert "systemctl restart caddy" in installed.calls()
+
+
+def test_uninstall_removes_its_own_caddyfile_and_stops_caddy(installed):
+    installed.run("uninstall.sh", "--yes")
+    assert not (installed.tmp / "caddy/Caddyfile").exists()
+    assert "systemctl disable --now caddy" in installed.calls()
+
+
+def test_uninstall_leaves_a_caddyfile_it_did_not_write(installed):
+    caddy = installed.tmp / "caddy/Caddyfile"
+    caddy.write_text("example.com {\n}\n")
+    installed.run("uninstall.sh", "--yes")
+    assert caddy.read_text() == "example.com {\n}\n"
+    assert not any(c.endswith(" caddy") for c in installed.calls())
+
+
+def test_uninstall_leaves_the_ssh_and_firewall_settings_unless_asked(installed):
+    installed.run("uninstall.sh", "--yes")
+    assert (installed.tmp / "sshd/10-repair-tracker.conf").exists()
+    assert not any(c.startswith("ufw") for c in installed.calls())
+
+
+def test_uninstall_restores_ssh_and_removes_firewall_rules_when_asked(installed):
+    result = installed.run("uninstall.sh", "--yes", "--restore-ssh", "--lan", "192.168.1.0/24")
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert not (installed.tmp / "sshd/10-repair-tracker.conf").exists()
+    calls = installed.calls()
+    assert "systemctl try-reload-or-restart ssh" in calls
+    for port in ("80", "443", "8080"):
+        assert f"ufw delete allow from 192.168.1.0/24 to any port {port} proto tcp" in calls
+    assert not any(c.startswith("ufw") and "ssh" in c.lower() for c in calls)
+
+
+def test_uninstall_rejects_bad_options(installed):
+    assert installed.run("uninstall.sh", "--wipe").returncode == 1
+    assert installed.run("uninstall.sh", "--port", "x").returncode == 1
+
+
+def test_uninstall_can_be_run_twice(installed):
+    assert installed.run("uninstall.sh", "--yes").returncode == 0
+    assert installed.run("uninstall.sh", "--yes", "--delete-data").returncode == 0
+    assert not installed.data.exists()
+
+
+def test_install_puts_the_uninstaller_and_the_disk_check_in_place(host):
+    joined = "\n".join(planned(install(host, *FULL)))
+    assert "uninstall.sh /opt/repair-tracker/bin/uninstall.sh" in joined
+    assert "smart-check.py /opt/repair-tracker/bin/smart-check.py" in joined
+    assert "repair-tracker-uninstall" in joined
+    assert "smartmontools" in joined
+    assert "systemctl enable --now repair-tracker-smart.timer" in joined
+    for unit in ("repair-tracker-smart.service", "repair-tracker-smart.timer"):
+        assert f"{unit} /etc/systemd/system/{unit}" in joined

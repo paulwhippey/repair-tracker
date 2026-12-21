@@ -4,9 +4,11 @@ sequenceDiagram
   participant H as hoststatus.py
   participant OS as /proc, /sys, /run and the disks
   participant B as backup-status.json
+  participant S as smart-status.json, written by a root timer
   U->>P: Open a page
   P->>H: Collect (quick for the banner, full for the Host page)
   H->>B: Where were the backups last made
+  H->>S: What each disk said about its health at the last check
   H->>OS: Memory, load, uptime, temperature, restart notice, disk sizes
   H->>OS: Full only: updates waiting, folder sizes
   H-->>P: Lines, each OK, info, warning or problem

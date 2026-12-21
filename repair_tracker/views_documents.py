@@ -13,7 +13,7 @@ from flask import (
     url_for,
 )
 
-from . import auth, documents, images, listing, sorting
+from . import auth, documents, images, listing, removal, sorting
 from .db import get_db
 
 bp = Blueprint("documents", __name__)
@@ -102,6 +102,37 @@ def show_document(document_id: int):
         "documents/detail.html",
         document=document,
         links=documents.links_for_document(get_db(), document_id),
+    )
+
+
+@bp.route("/documents/<int:document_id>/delete", methods=("GET", "POST"))
+def delete_document(document_id: int):
+    document = _get_document_or_404(document_id)
+    here = url_for("documents.show_document", document_id=document_id)
+    if request.method == "POST":
+        sha = removal.delete_document(get_db(), g.user["id"], document_id)
+        removal.remove_document_file(current_app.config["UPLOAD_DIR"], sha)
+        flash(f"Deleted the document {document['title']}.", "success")
+        return redirect(url_for("documents.list_documents"))
+    impact = removal.document_impact(get_db(), document_id)
+    lines = [
+        f"The PDF file and its title and tags ({document['title']}) will be deleted.",
+        f"Its links to {impact['items']} item{'s' if impact['items'] != 1 else ''} and "
+        f"{impact['components']} part{'s' if impact['components'] != 1 else ''} will be removed.",
+        f"{impact['log_entries']} repair log entr{'ies' if impact['log_entries'] != 1 else 'y'} "
+        "that opened it will stay, without the link, and each item it was linked to gets a "
+        "line saying it was deleted.",
+    ]
+    return render_template(
+        "confirm_delete.html",
+        heading="Delete this document?",
+        picture=None,
+        question=f"Delete {document['title']} from the library?",  # nosec B608: words, not SQL
+        lines=lines,
+        action=url_for("documents.delete_document", document_id=document_id),
+        button="Yes, delete the document",
+        cancel_url=here,
+        blocked=None,
     )
 
 

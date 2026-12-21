@@ -4,6 +4,7 @@ sequenceDiagram
   participant K as Python backup tool as app user
   participant DB as SQLite database
   participant U as Backup folder on local disk
+  participant C as Second copy folder, if set
   T->>B: Start 5 minutes after boot, then daily
   B->>B: Take a lock so only one backup runs
   B->>U: Make the backup folder and hand it to the app user
@@ -12,4 +13,5 @@ sequenceDiagram
   K->>U: Copy new photos and PDFs, checking each hash
   K->>U: Build the backup in a temp folder, then rename it
   K->>U: Delete backups beyond the newest 10
+  B->>C: If BACKUP_COPY_DIR is set and mounted, run the backup again into it
   K->>K: Write the status file the app reads

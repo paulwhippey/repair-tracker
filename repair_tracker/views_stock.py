@@ -2,7 +2,7 @@
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from . import auth, documents, listing, sorting, stock, views_labels
+from . import auth, documents, listing, removal, sorting, stock, views_labels
 from .db import get_db
 from .money import parse_pounds
 
@@ -82,6 +82,41 @@ def show_component(component_id: int):
         library=documents.list_documents(get_db()),
         reasons=stock.REASON_LABELS,
         label=views_labels.panel("component", component_id, stock.component_code(component_id)),
+    )
+
+
+@bp.route("/<int:component_id>/delete", methods=("GET", "POST"))
+def delete_component(component_id: int):
+    component = _get_component_or_404(component_id)
+    here = url_for("stock.show_component", component_id=component_id)
+    code = stock.component_code(component_id)
+    if request.method == "POST":
+        try:
+            removal.delete_component(get_db(), g.user["id"], component_id)
+        except ValueError as problem:
+            flash(str(problem), "error")
+            return redirect(here)
+        flash(f"Deleted {code} {component['part_number']}.", "success")
+        return redirect(url_for("stock.list_stock"))
+    blocked = removal.component_blocker(get_db(), component_id)
+    impact = removal.component_impact(get_db(), component_id)
+    lines = [
+        f"{component['quantity']} in stock, and its {impact['movements']} stock "
+        f"movement{'s' if impact['movements'] != 1 else ''}, will be deleted. Money it counted "
+        "as bought in the reports goes with it.",
+        f"{impact['links']} document link{'s' if impact['links'] != 1 else ''} will be removed. "
+        "The documents themselves stay in the library.",
+    ]
+    return render_template(
+        "confirm_delete.html",
+        heading="Delete this part?",
+        picture=None,
+        question=f"Delete {code} {component['part_number']}? It has never been used on a repair.",
+        lines=lines,
+        action=url_for("stock.delete_component", component_id=component_id),
+        button="Yes, delete the part",
+        cancel_url=here,
+        blocked=blocked,
     )
 
 

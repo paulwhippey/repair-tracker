@@ -312,21 +312,29 @@ def run_backup(
     min_interval_hours: float = 6,
     force: bool = False,
     now: datetime | None = None,
+    record: bool = True,
 ) -> dict:
-    """Make a backup. Writes the status file whatever happens, then returns or raises."""
+    """Make a backup. Writes the status file whatever happens, then returns or raises.
+
+    With record=False the status file is left alone. That is for the second copy of a backup
+    (see BACKUP_COPY_DIR), whose result is not the one the app should report.
+    """
     data_dir, dest = Path(data_dir), Path(dest)
     moment = now or _now()
     try:
         result = _run_backup(data_dir, dest, keep, min_interval_hours, force, moment)
     except BackupError as error:
-        write_status(data_dir, False, str(error), moment, dest)
+        if record:
+            write_status(data_dir, False, str(error), moment, dest)
         raise
     except Exception as error:  # a failed backup must always be flagged
-        write_status(
-            data_dir, False, f"Unexpected error: {type(error).__name__}: {error}", moment, dest
-        )
+        if record:
+            write_status(
+                data_dir, False, f"Unexpected error: {type(error).__name__}: {error}", moment, dest
+            )
         raise BackupError(f"Unexpected error: {type(error).__name__}: {error}") from error
-    write_status(data_dir, result["problem"] is None, result["message"], moment, dest)
+    if record:
+        write_status(data_dir, result["problem"] is None, result["message"], moment, dest)
     return result
 
 
@@ -503,6 +511,11 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--keep", type=int, default=10)
     run.add_argument("--min-interval-hours", type=float, default=6)
     run.add_argument("--force", action="store_true", help="back up even if one was made recently")
+    run.add_argument(
+        "--no-status",
+        action="store_true",
+        help="do not write the status file the app shows (for the second copy)",
+    )
 
     listing = commands.add_parser("list", help="list the backups")
     listing.add_argument("--dest", required=True)
@@ -528,7 +541,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "run":
             result = run_backup(
-                args.data, args.dest, args.keep, args.min_interval_hours, args.force
+                args.data,
+                args.dest,
+                args.keep,
+                args.min_interval_hours,
+                args.force,
+                record=not args.no_status,
             )
             print(result["message"])
         elif args.command == "list":

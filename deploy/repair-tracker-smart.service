@@ -1,0 +1,19 @@
+[Unit]
+Description=Repair Tracker disk health check (SMART)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# Runs as root, because reading a disk's health needs it. It only asks smartctl and writes one
+# file, which the app, running as its own user, reads.
+ExecStart=/usr/bin/python3 /opt/repair-tracker/bin/smart-check.py
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/repair-tracker
+ProtectKernelModules=true
+RestrictAddressFamilies=AF_UNIX
