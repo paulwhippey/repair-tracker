@@ -46,6 +46,7 @@ def show_config():
         printer_density=density,
         printer_range=(printer.MIN_DENSITY, printer.MAX_DENSITY),
         logo=branding.get_logo(db),
+        favicon=branding.get_favicon(db),
         max_mb=images.MAX_LOGO_BYTES // (1024 * 1024),
         licence=text,
         licence_name=about.licence_name(text),
@@ -112,6 +113,34 @@ def remove_logo():
     return redirect(url_for("config.show_config"))
 
 
+@bp.route("/favicon", methods=("POST",))
+def upload_favicon():
+    upload = request.files.get("favicon")
+    if upload is None or not upload.filename:
+        flash("Choose a PNG picture to upload.", "error")
+        return redirect(url_for("config.show_config"))
+    data = upload.read(images.MAX_LOGO_BYTES + 1)
+    try:
+        branding.set_favicon(get_db(), g.user["id"], data)
+    except images.LogoError as error:
+        flash(str(error), "error")
+    else:
+        flash(
+            "Favicon updated. A browser may keep showing the old one until it is reloaded.",
+            "success",
+        )
+    return redirect(url_for("config.show_config"))
+
+
+@bp.route("/favicon/remove", methods=("POST",))
+def remove_favicon():
+    if branding.remove_favicon(get_db(), g.user["id"]):
+        flash("Favicon removed.", "success")
+    else:
+        flash("There is no favicon to remove.", "error")
+    return redirect(url_for("config.show_config"))
+
+
 @bp.route("/printer", methods=("POST",))
 def save_printer():
     """Save the label printer's address and print darkness. An empty address removes it."""
@@ -175,3 +204,26 @@ def logo():
     response.headers["Cache-Control"] = "no-cache"
     response.set_etag(hashlib.sha256(row["logo"]).hexdigest())
     return response.make_conditional(request)
+
+
+def _favicon_response(column: str, mimetype: str):
+    row = branding.get_favicon(get_db())
+    if row is None:
+        abort(404)
+    response = Response(row[column], mimetype=mimetype)
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    response.headers["Cache-Control"] = "no-cache"
+    response.set_etag(row["sha256"] + column)
+    return response.make_conditional(request)
+
+
+# Browsers ask for /favicon.ico on their own, before any page has linked to it, and the sign-in
+# page needs it too, so the favicon is public like the logo.
+@public.route("/favicon.ico")
+def favicon_ico():
+    return _favicon_response("ico", "image/x-icon")
+
+
+@public.route("/branding/favicon.png")
+def favicon_png():
+    return _favicon_response("png", "image/png")

@@ -172,6 +172,19 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         }
 
     app.jinja_env.globals["branding_logo"] = branding_logo
+
+    def favicon_links():
+        """The addresses of the favicon's two pictures, or None. Each carries the hash, so a
+        new favicon is fetched at once."""
+        digest = branding.favicon_hash(get_db())
+        if digest is None:
+            return None
+        return {
+            "ico": url_for("branding.favicon_ico", v=digest[:12]),
+            "png": url_for("branding.favicon_png", v=digest[:12]),
+        }
+
+    app.jinja_env.globals["favicon_links"] = favicon_links
     app.jinja_env.filters["pounds"] = money.format_pence
     app.jinja_env.filters["days_text"] = stages.days_text
     app.jinja_env.filters["short_date"] = stages.short_date

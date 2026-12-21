@@ -398,7 +398,12 @@ def test_the_logo_is_the_only_page_a_visitor_can_see_apart_from_sign_in(app, sig
         url = re.sub(r"<(?:\w+:)?\w+>", "1", rule.rule)
         if visitor.get(url).status_code != 302:
             open_pages.append(rule.endpoint)
-    assert sorted(open_pages) == ["auth.login", "branding.logo"]
+    assert sorted(open_pages) == [
+        "auth.login",
+        "branding.favicon_ico",
+        "branding.favicon_png",
+        "branding.logo",
+    ]
 
 
 # --- safety ---------------------------------------------------------------------------

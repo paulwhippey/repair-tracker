@@ -48,7 +48,17 @@ def _routes(app, method):
     for rule in app.url_map.iter_rules():
         # The sign-in logo is the one other page that is public, because the sign-in page shows
         # it. test_config_page.py checks that it is the only one.
-        if rule.endpoint in {"static", "auth.login", "branding.logo"} or method not in rule.methods:
+        if (
+            rule.endpoint
+            in {
+                "static",
+                "auth.login",
+                "branding.logo",
+                "branding.favicon_ico",
+                "branding.favicon_png",
+            }
+            or method not in rule.methods
+        ):
             continue
         yield re.sub(r"<(?:\w+:)?\w+>", "1", rule.rule)
 

@@ -30,6 +30,30 @@
 </section>
 
 <section class="panel">
+  <h2>Favicon</h2>
+  <p>The small picture a browser shows on the tab and in bookmarks. Upload a PNG, and the app makes the icon from it. Anyone who can reach the app can see it.</p>
+  {% if favicon %}
+  <p class="logo-preview"><img src="{{ url_for('branding.favicon_png', v=favicon['sha256'][:12]) }}" width="64" height="64" alt="The current favicon"></p>
+  <p class="note">Changed {{ favicon['updated_at']|local_time }}.</p>
+  {% else %}
+  <p>No favicon has been set.</p>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('config.upload_favicon') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ 'Replace the favicon' if favicon else 'Choose a favicon' }} (PNG, up to {{ max_mb }} MB)
+      <input type="file" name="favicon" accept="image/png" required>
+    </label>
+    <small>At least 48 dots on the longest side, and square works best. A picture that is not square is centred on a clear square. A clear background is kept.</small>
+    <button type="submit">Upload favicon</button>
+  </form>
+  {% if favicon %}
+  <form method="post" action="{{ url_for('config.remove_favicon') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Remove the favicon</button>
+  </form>
+  {% endif %}
+</section>
+<section class="panel">
   <h2>Secure connection</h2>
   {% if secure %}
   <p class="flash success">This page was loaded over HTTPS, from <strong>{{ hostname }}</strong>.</p>

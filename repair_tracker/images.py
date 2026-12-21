@@ -174,3 +174,49 @@ def make_logo(data: bytes) -> tuple[bytes, int, int]:
         raise
     except Exception as error:  # Pillow raises many kinds of error for a damaged file
         raise LogoError("That picture could not be read. Try another.") from error
+
+
+FAVICON_MIN = 48  # the longest side of the uploaded picture must be at least this
+FAVICON_PNG_SIZE = 192
+FAVICON_ICO_SIZES = [(16, 16), (32, 32), (48, 48)]
+
+
+def make_favicon(data: bytes) -> tuple[bytes, bytes]:
+    """Turn an uploaded PNG into the site's favicon: (ICO bytes, PNG bytes).
+
+    Only a PNG is accepted. The picture is decoded and drawn again, so what is stored is never
+    the uploaded file. A picture that is not square is centred on a clear square, so none of it
+    is cut off. The ICO holds 16, 32 and 48 dots square, which is what browsers ask for, and
+    the PNG is 192 dots square for browsers that prefer it. Raises LogoError.
+    """
+    if len(data) > MAX_LOGO_BYTES:
+        raise LogoError("That picture is larger than 2 MB.")
+    found = detect(data)
+    if found is None or found[0] != "png":
+        raise LogoError("Only a PNG picture can be used for the favicon.")
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            width, height = picture.size
+            if width * height > MAX_THUMB_SOURCE_PIXELS:
+                raise LogoError("That picture is too large to use.")
+            if max(width, height) < FAVICON_MIN:
+                raise LogoError(
+                    f"That picture is too small. Its longest side must be at least "
+                    f"{FAVICON_MIN} dots, and a bigger one looks sharper."
+                )
+            picture = picture.convert("RGBA")
+            side = max(width, height)
+            square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            square.paste(picture, ((side - width) // 2, (side - height) // 2))
+            big = square.resize((256, 256), Image.Resampling.LANCZOS)
+            png = io.BytesIO()
+            big.resize((FAVICON_PNG_SIZE,) * 2, Image.Resampling.LANCZOS).save(
+                png, "PNG", optimize=True
+            )
+            ico = io.BytesIO()
+            big.save(ico, "ICO", sizes=FAVICON_ICO_SIZES)
+            return ico.getvalue(), png.getvalue()
+    except LogoError:
+        raise
+    except Exception as error:  # Pillow raises many kinds of error for a damaged file
+        raise LogoError("That picture could not be read. Try another.") from error
