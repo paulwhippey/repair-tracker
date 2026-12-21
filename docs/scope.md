@@ -53,6 +53,13 @@ Two people, each with their own login. Every change records who made it and when
 - The Items, Stock and Documents lists sort by clicking a column heading, in both directions, and keep their filters. Until a heading is clicked each list keeps its usual order.
 - CSV export of items, components and stock movements, for spreadsheets.
 
+### Config and branding
+
+- **Config page** (`/config`, from a link in the header). It has the sign-in logo, an About panel and a link to the Host page.
+- **Sign-in logo.** Upload a JPEG, PNG or WebP picture of up to 2 MB, and it is shown above the sign-in form. It is shrunk to fit inside 600 x 300 dots, and a clear background is kept. It can be replaced or removed. Anyone who can reach the app can see it, because the sign-in page is shown before anyone signs in. It is stored in the database, so it is backed up.
+- **About.** The licence (MIT) and copyright line, with the full licence text to read, what this copy runs on (Python, Flask, Pillow, SQLite and database versions), and the main parts the app is built with and their licences.
+- **Sign-in page.** The form is in a card centred on the page, with any messages inside it.
+
 ### Administration
 
 - **Host status.** A Host page (`/host`, linked from the Reports page) shows how the host is doing: the disk holding the data and the one holding the backups, memory and swap, load, temperature, uptime, whether a restart is needed, updates waiting, the last backup and how many are kept, and the size of the database, photos and backups. Each line has a status in words (OK, Warning or Problem). Disk space warns at 85% full and shows a problem at 95%. Memory warns at 10% available and shows a problem at 5%. Temperature warns at 80 °C and shows a problem at 95 °C. If the backups are on the same disk as the data, it says so.

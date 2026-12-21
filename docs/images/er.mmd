@@ -1,5 +1,6 @@
 erDiagram
   USERS ||--o{ ITEMS : "creates"
+  USERS ||--o| BRANDING : "sets the logo"
   USERS ||--o{ COMPONENTS : "creates"
   USERS ||--o{ PHOTOS : "adds"
   USERS ||--o{ PARTS_USED : "records"
@@ -126,6 +127,15 @@ erDiagram
     text action
     text target
     text created_at
+  }
+  BRANDING {
+    int id PK "always 1, so one row at most"
+    blob logo "PNG, already resized by the app"
+    int width
+    int height
+    text sha256 "of the PNG, used as its ETag"
+    int updated_by FK
+    text updated_at
   }
   LOGIN_FAILURES {
     int id PK

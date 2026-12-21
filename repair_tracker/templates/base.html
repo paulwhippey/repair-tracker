@@ -19,6 +19,7 @@
       <input name="q" type="search" placeholder="Search" aria-label="Search" maxlength="100" size="16" accesskey="s"{% if focus_search %} autofocus{% endif %}>
       <button type="submit">Search</button>
     </form>
+    <a class="config-link" href="{{ url_for('config.show_config') }}">Config</a>
     <form class="signout" method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <span>{{ g.user['username'] }}</span>
@@ -33,9 +34,11 @@
   <p class="flash {{ host_warning[1] }} banner" role="alert">{{ host_warning[0] }} <a href="{{ url_for('host.show_host') }}">Host status</a></p>
   {% endif %}
   <main>
+    {% block flashes %}
     {% for category, message in get_flashed_messages(with_categories=true) %}
     <p class="flash {{ category }}" role="alert">{{ message }}</p>
     {% endfor %}
+    {% endblock %}
     {% block content %}{% endblock %}
   </main>
 </body>

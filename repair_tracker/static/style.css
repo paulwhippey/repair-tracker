@@ -147,3 +147,20 @@ tfoot th { border-top: 2px solid #999; }
 .host-table { table-layout: fixed; }
 .host-table th:nth-child(1) { width: 30%; }
 .host-table th:nth-child(3) { width: 12%; }
+
+/* --- Sign-in page, centred --- */
+.login-wrap { min-height: calc(100vh - 10rem); display: flex; align-items: center; justify-content: center; }
+.login-card { width: 100%; max-width: 24rem; padding: 1.75rem 2rem; text-align: center; }
+.login-card h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+.login-card form { max-width: none; text-align: left; }
+.login-card .flash { text-align: left; margin: 0 0 1rem; }
+.login-logo { display: block; max-width: 100%; max-height: 10rem; width: auto; height: auto; margin: 0 auto 1.25rem; }
+/* --- Config page --- */
+.panels-stack { display: flex; flex-direction: column; gap: 1.25rem; max-width: 60rem; }
+.panels-stack .panel { margin-bottom: 0; }
+.logo-preview { margin: 0.75rem 0; padding: 1rem; border: 1px solid #e3e8ec; border-radius: 4px; background: #fff; text-align: center; }
+.logo-preview img { max-width: 100%; max-height: 10rem; width: auto; height: auto; }
+.panels-stack form + form { margin-top: 1rem; }
+.licence pre { white-space: pre-wrap; background: #f6f6f4; border: 1px solid #e3e8ec; border-radius: 4px; padding: 0.75rem 1rem; font-size: 0.85rem; }
+.licence summary { cursor: pointer; }
+header .config-link { margin-right: 1rem; }

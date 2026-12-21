@@ -238,7 +238,7 @@ def old_database(tmp_path):
 
 
 def after_upgrade(path):
-    assert db.migrate(path) == ["0008"]
+    assert db.migrate(path, target="0008") == ["0008"]
     conn = db.connect(path)
     return conn
 
@@ -332,7 +332,7 @@ def test_a_log_with_a_missing_middle_is_reported_but_does_not_stop_the_upgrade(t
 
 def test_the_upgrade_can_be_run_on_an_empty_database(tmp_path):
     path = str(tmp_path / "empty.db")
-    assert db.migrate(path)[-1] == "0008"
+    assert db.migrate(path, target="0008")[-1] == "0008"
     conn = db.connect(path)
     assert conn.execute("SELECT COUNT(*) FROM status_changes").fetchone()[0] == 0
     conn.close()

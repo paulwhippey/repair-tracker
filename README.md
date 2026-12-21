@@ -16,6 +16,7 @@ The design favours clear, readable code over cleverness.
 - **PDF library.** Schematics and datasheets are uploaded once, tagged and viewed in the browser. Repairs and components link to a document, with an optional page number.
 - **Labels and scanning.** Labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, with the Item ID or part number in large type and a Code 128 barcode beneath. Download the image and print it from the Nelko app. A USB barcode scanner types the code into the search box, which opens the item or part.
 - **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Lists sort by clicking a column heading. Items, components and stock history can be downloaded as CSV.
+- **Branding and about.** A Config page lets you add a logo to the sign-in page, and shows the licence and copyright.
 - **Host status.** A page, a warning banner and a command show disk space, memory, temperature, updates and backup state for the host.
 - **Two user accounts.** Every change records who made it and when.
 - **Backups.** An automatic backup after each boot to a folder on the host's disk, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.

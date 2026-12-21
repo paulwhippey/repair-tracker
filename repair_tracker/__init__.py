@@ -6,10 +6,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from flask import Flask, g
+from flask import Flask, g, url_for
 
 from . import (
     auth,
+    branding,
     cli,
     csrf,
     db,
@@ -19,6 +20,7 @@ from . import (
     stages,
     status,
     stock,
+    views_config,
     views_documents,
     views_host,
     views_items,
@@ -27,6 +29,7 @@ from . import (
     views_search,
     views_stock,
 )
+from .db import get_db
 
 
 def _load_secret_key(instance_path: str) -> str:
@@ -97,6 +100,8 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     app.register_blueprint(auth.bp)
     app.register_blueprint(views_reports.bp)
     app.register_blueprint(views_host.bp)
+    app.register_blueprint(views_config.bp)
+    app.register_blueprint(views_config.public)
     app.register_blueprint(views_items.bp)
     app.register_blueprint(views_stock.bp)
     app.register_blueprint(views_documents.bp)
@@ -127,6 +132,19 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         report = hoststatus.collect(hoststatus.Sources.from_config(app.config), quick=True)
         return {"host_warning": hoststatus.banner_text(report)}
 
+    def branding_logo():
+        """The sign-in logo as {url, width, height}, or None. The address carries the picture's
+        hash, so a new logo is fetched at once and an unchanged one is not fetched again."""
+        row = branding.get_logo(get_db())
+        if row is None:
+            return None
+        return {
+            "url": url_for("branding.logo", v=row["sha256"][:12]),
+            "width": row["width"],
+            "height": row["height"],
+        }
+
+    app.jinja_env.globals["branding_logo"] = branding_logo
     app.jinja_env.filters["pounds"] = money.format_pence
     app.jinja_env.filters["days_text"] = stages.days_text
     app.jinja_env.filters["short_date"] = stages.short_date
