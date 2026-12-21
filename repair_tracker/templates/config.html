@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{# Config page: GET /config. #}
 {% block title %}Config - Repair Tracker{% endblock %}
 {% block content %}
 <h1>Config</h1>
@@ -72,6 +73,7 @@
   {% endif %}
 </section>
 <section class="panel">
+  {# Certificate steps show only when HTTPS is on. #}
   <h2>Secure connection</h2>
   {% if secure %}
   <p class="flash success">This page was loaded over HTTPS, from <strong>{{ hostname }}</strong>.</p>
@@ -92,6 +94,7 @@
 </section>
 
 <section class="panel">
+  {# Wording changes if this host cannot print; Check shows once an address is saved. #}
   <h2>Label printer</h2>
   {% if not printer_supported %}
   <p>Printing from the app is done by the host, over Bluetooth. This computer cannot do that, so the Print label button is not shown here. You can still set the printer up now.</p>

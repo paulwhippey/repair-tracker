@@ -1,13 +1,6 @@
-"""Checking and storing uploaded files, photos and documents.
-
-An uploaded file is never trusted. Its type comes from its first bytes, not its name or the
-type the browser claims. It is stored under a name made from a hash of its contents, so the
-name a user gave it can never put it somewhere unexpected.
-
-Photos are also shown as small thumbnails, so a page of photos does not make the browser fetch
-and shrink full size pictures. A thumbnail is made from the original the first time it is
-wanted (or when the photo is uploaded) and kept in uploads/thumbs/, named by the original's
-hash. It can always be made again, so thumbnails are not part of the backups.
+"""Checks and stores uploaded files: photos, documents, thumbnails, logo and favicon.
+Uploads are never trusted: the type comes from the first bytes, and files are stored under
+a hash of their contents. Thumbnails can be remade, so they are not backed up.
 """
 
 import hashlib
@@ -20,16 +13,14 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
+# A SHA-256 as 64 lower case hex digits. Stops a crafted name reaching the disk.
 _SHA = re.compile(r"^[0-9a-f]{64}$")
-# A thumbnail fits inside this many dots square. The page shows them 8rem (128 dots) tall, so
-# this is sharp on a high resolution screen too.
+# Thumbnail box in dots. Shown 128 dots tall, so this is sharp on high resolution screens.
 THUMB_SIZE = 400
 THUMB_QUALITY = 80
-# A picture with more dots than this is not decoded, because it could use all the memory.
-# A 48 megapixel phone photo is well inside it.
+# Pictures with more dots than this are not decoded, to protect memory.
 MAX_THUMB_SOURCE_PIXELS = 64_000_000
-# The sign-in page logo: the largest file accepted, and the box the stored copy fits inside.
-# The page shows it at most 20rem wide, so this is sharp on a high resolution screen.
+# Sign-in logo: largest file accepted, and the box the stored copy fits inside (dots).
 MAX_LOGO_BYTES = 2 * 1024 * 1024
 LOGO_BOX = (600, 300)
 
@@ -50,23 +41,24 @@ ALLOWED_EXTENSIONS = {"photos": {"jpg", "png", "webp"}, "documents": {"pdf"}, "t
 
 
 def path_for(upload_dir: str, sha256: str, ext: str, folder: str = "photos") -> Path:
+    """Return where a stored file lives. Raises ValueError if hash, type or folder is invalid."""
+    # Only checked values reach the path, so it cannot escape the upload folder.
     if not _SHA.match(sha256) or ext not in ALLOWED_EXTENSIONS.get(folder, set()):
         raise ValueError("Bad file reference.")
     return Path(upload_dir) / folder / f"{sha256}.{ext}"
 
 
 def store(upload_dir: str, data: bytes, ext: str, folder: str = "photos") -> str:
-    """Write the file to disk and return its SHA-256. Storing the same file twice is safe."""
+    """Write the file to disk and return its SHA-256. Storing a file twice is safe."""
     sha = hashlib.sha256(data).hexdigest()
     target = path_for(upload_dir, sha, ext, folder)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
     if target.exists():
         return sha
-    # Write to a temporary file first, then rename it. A power cut part way through then leaves
-    # no half-written file behind under the final name.
-    fd, temp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+    # Write to a temporary file, then rename, so a power cut leaves no half-written file.
+    file_descriptor, temp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
     try:
-        with os.fdopen(fd, "wb") as handle:
+        with os.fdopen(file_descriptor, "wb") as handle:
             handle.write(data)
         os.chmod(temp_name, 0o640)
         os.replace(temp_name, target)
@@ -77,27 +69,19 @@ def store(upload_dir: str, data: bytes, ext: str, folder: str = "photos") -> str
 
 
 class ThumbnailError(Exception):
-    """A thumbnail could not be made, for example because the file is damaged or too big."""
+    """A thumbnail could not be made, such as when the file is damaged or too big."""
 
 
 def thumb_path(upload_dir: str, sha256: str) -> Path:
-    """Where the thumbnail of the photo with this hash is kept."""
+    """Return where the thumbnail of the photo with this hash is kept."""
     return path_for(upload_dir, sha256, "jpg", folder="thumbs")
 
 
 def make_thumbnail(source: Path, target: Path) -> None:
     """Make a small JPEG of the picture at source and write it to target.
 
-    - It fits inside THUMB_SIZE square and is never made bigger than the original.
-    - A photo that a camera saved on its side is turned the right way up, because the thumbnail
-      has no orientation tag of its own.
-    - Transparency is put on white, and any colour mode is turned into plain RGB.
-    - Nothing else from the original is kept, so the location a phone puts in a photo's
-      details does not travel to the thumbnail.
-    - The file is written to a temporary name and renamed, so a power cut or a second request
-      at the same moment never leaves or shows half a file.
-
-    Raises ThumbnailError if it cannot be done. The original is never changed.
+    Fits inside THUMB_SIZE, turned upright, on white, with no photo details (such as location).
+    Raises ThumbnailError if it fails. The original is never changed.
     """
     try:
         with Image.open(source) as picture:
@@ -105,9 +89,10 @@ def make_thumbnail(source: Path, target: Path) -> None:
             if width * height > MAX_THUMB_SOURCE_PIXELS:
                 raise ThumbnailError("The picture is too large to make a thumbnail of.")
             if picture.format == "JPEG":
-                # Lets the JPEG decoder skip most of the work when shrinking a lot.
+                # Lets the JPEG decoder skip work when shrinking a lot.
                 picture.draft("RGB", (THUMB_SIZE * 2, THUMB_SIZE * 2))
             picture = ImageOps.exif_transpose(picture)
+            # JPEG has no transparency, so clear areas go on white, not black.
             if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
                 picture = picture.convert("RGBA")
                 backdrop = Image.new("RGB", picture.size, (255, 255, 255))
@@ -117,9 +102,9 @@ def make_thumbnail(source: Path, target: Path) -> None:
                 picture = picture.convert("RGB")
             picture.thumbnail((THUMB_SIZE, THUMB_SIZE), Image.Resampling.LANCZOS)
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
-            fd, temp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+            file_descriptor, temp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
             try:
-                with os.fdopen(fd, "wb") as handle:
+                with os.fdopen(file_descriptor, "wb") as handle:
                     picture.save(handle, "JPEG", quality=THUMB_QUALITY, optimize=True)
                 os.chmod(temp_name, 0o640)
                 os.replace(temp_name, target)
@@ -133,7 +118,7 @@ def make_thumbnail(source: Path, target: Path) -> None:
 
 
 def ensure_thumbnail(upload_dir: str, sha256: str, ext: str) -> Path:
-    """The thumbnail for a stored photo, made now if it does not exist yet."""
+    """Return the thumbnail path for a stored photo, making it if missing."""
     target = thumb_path(upload_dir, sha256)
     if not target.is_file():
         make_thumbnail(path_for(upload_dir, sha256, ext), target)
@@ -141,16 +126,14 @@ def ensure_thumbnail(upload_dir: str, sha256: str, ext: str) -> Path:
 
 
 class LogoError(ValueError):
-    """The logo cannot be used. The message is meant to be shown to the person."""
+    """The logo cannot be used. The message is safe to show to the user."""
 
 
 def make_logo(data: bytes) -> tuple[bytes, int, int]:
     """Turn an uploaded picture into the logo to store: (PNG bytes, width, height).
 
-    The picture is decoded and drawn again, so what is stored is never the uploaded file. It
-    fits inside LOGO_BOX and is never enlarged. A picture a camera saved on its side is turned
-    upright, a picture with transparency keeps it (a logo often has a clear background), and
-    everything else about the file, such as where it was taken, is dropped. Raises LogoError.
+    It is redrawn to fit LOGO_BOX, never enlarged, turned upright, with transparency kept and
+    other details dropped. Raises LogoError.
     """
     if len(data) > MAX_LOGO_BYTES:
         raise LogoError("That picture is larger than 2 MB.")
@@ -167,27 +150,26 @@ def make_logo(data: bytes) -> tuple[bytes, int, int]:
             elif picture.mode != "RGB":
                 picture = picture.convert("RGB")
             picture.thumbnail(LOGO_BOX, Image.Resampling.LANCZOS)
-            out = io.BytesIO()
-            picture.save(out, "PNG", optimize=True)
-            return out.getvalue(), picture.width, picture.height
+            buffer = io.BytesIO()
+            picture.save(buffer, "PNG", optimize=True)
+            return buffer.getvalue(), picture.width, picture.height
     except LogoError:
         raise
     except Exception as error:  # Pillow raises many kinds of error for a damaged file
         raise LogoError("That picture could not be read. Try another.") from error
 
 
-FAVICON_MIN = 48  # the longest side of the uploaded picture must be at least this
+# Favicon sizes: the ICO sizes are the ones browsers ask for.
+FAVICON_MIN = 48  # smallest allowed longest side of the upload, in dots
 FAVICON_PNG_SIZE = 192
 FAVICON_ICO_SIZES = [(16, 16), (32, 32), (48, 48)]
 
 
 def make_favicon(data: bytes) -> tuple[bytes, bytes]:
-    """Turn an uploaded PNG into the site's favicon: (ICO bytes, PNG bytes).
+    """Turn an uploaded PNG into the favicon: (ICO bytes, PNG bytes).
 
-    Only a PNG is accepted. The picture is decoded and drawn again, so what is stored is never
-    the uploaded file. A picture that is not square is centred on a clear square, so none of it
-    is cut off. The ICO holds 16, 32 and 48 dots square, which is what browsers ask for, and
-    the PNG is 192 dots square for browsers that prefer it. Raises LogoError.
+    The picture is redrawn and centred on a clear square. The ICO is 16, 32 and 48 dots, and
+    the PNG is 192. Raises LogoError.
     """
     if len(data) > MAX_LOGO_BYTES:
         raise LogoError("That picture is larger than 2 MB.")
@@ -208,6 +190,7 @@ def make_favicon(data: bytes) -> tuple[bytes, bytes]:
             side = max(width, height)
             square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
             square.paste(picture, ((side - width) // 2, (side - height) // 2))
+            # Draw both from one 256 dot copy so they look the same.
             big = square.resize((256, 256), Image.Resampling.LANCZOS)
             png = io.BytesIO()
             big.resize((FAVICON_PNG_SIZE,) * 2, Image.Resampling.LANCZOS).save(

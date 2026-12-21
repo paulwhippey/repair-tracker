@@ -1,7 +1,7 @@
 """Items being repaired: creating, editing, moving through statuses, notes and photos.
 
-These functions hold the rules. The web pages in views_items.py only read the form, call
-these and show the result, which keeps the rules easy to test without a web request.
+
+The rules live here. views_items.py only reads the form, calls these and shows the result.
 """
 
 import re
@@ -16,6 +16,7 @@ MAX_NOTE_LENGTH = 5000
 
 
 def item_code(item_id: int) -> str:
+    """Return the short code for an item, such as R-0042, from its database id."""
     return f"R-{item_id:04d}"
 
 
@@ -34,8 +35,9 @@ def parse_item_ref(text: str) -> str:
 
 
 def next_item_ref(db: sqlite3.Connection, day: str) -> str:
-    """The next free Item ID for a date given as YYYY-MM-DD, such as 202612110004."""
+    """Return the next free Item ID for a YYYY-MM-DD date, such as 202612110004."""
     prefix = day.replace("-", "")
+    # The number part is zero padded, so the highest Item ID for the day is also the highest text.
     last = db.execute(
         "SELECT MAX(item_ref) FROM items WHERE substr(item_ref, 1, 8) = ?", (prefix,)
     ).fetchone()[0]
@@ -46,6 +48,7 @@ def next_item_ref(db: sqlite3.Connection, day: str) -> str:
 
 
 def _check_ref_is_free(db: sqlite3.Connection, ref: str, own_id: int = 0) -> None:
+    """Raise ValueError if another item has this Item ID. own_id is the item being edited."""
     clash = db.execute(
         "SELECT id FROM items WHERE item_ref = ? AND id <> ?", (ref, own_id)
     ).fetchone()
@@ -54,8 +57,7 @@ def _check_ref_is_free(db: sqlite3.Connection, ref: str, own_id: int = 0) -> Non
 
 
 def _name_for(values: dict, ref: str) -> str:
-    """The stored name is just make and model, or the Item ID if neither is given. The database
-    allows 120 characters, and a make and a model can be 80 each, so a long one is cut."""
+    """Return make and model as the item name (or the Item ID), cut to the 120 character limit."""
     return (" ".join(part for part in (values["make"], values["model"]) if part) or ref)[:120]
 
 
@@ -85,6 +87,7 @@ def parse_date(text: str) -> str:
 
 
 def _text(form, field: str, label: str, maximum: int, errors: dict, required: bool = False):
+    """Read one trimmed text field, adding to errors if missing or too long. label: "the make"."""
     value = form.get(field, "").strip()
     if required and not value:
         errors[field] = f"Enter {label}."
@@ -155,7 +158,7 @@ def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
     Raises ValueError if the Item ID is already taken.
     """
     with write_transaction(db):
-        # The write lock is held, so two people adding items at once cannot get the same number.
+        # Holding the write lock stops two people getting the same Item ID.
         ref = values.get("item_ref") or next_item_ref(db, values["acquired_on"])
         _check_ref_is_free(db, ref)
         cursor = db.execute(
@@ -184,10 +187,12 @@ def create_item(db: sqlite3.Connection, user_id: int, values: dict) -> int:
 
 
 def get_item(db: sqlite3.Connection, item_id: int):
+    """Return one item, or None if there is no such item."""
     return db.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
 
 
 def list_items(db: sqlite3.Connection, status_filter: str | None = None):
+    """Return all items, newest first, or only those with the given status."""
     if status_filter is None:
         return db.execute("SELECT * FROM items ORDER BY id DESC").fetchall()
     return db.execute(
@@ -196,6 +201,7 @@ def list_items(db: sqlite3.Connection, status_filter: str | None = None):
 
 
 def count_by_status(db: sqlite3.Connection) -> dict[str, int]:
+    """Return the number of items in each status, 0 where there are none."""
     counts = dict.fromkeys(status.STATUSES, 0)
     for row in db.execute("SELECT status, COUNT(*) AS n FROM items GROUP BY status"):
         counts[row["status"]] = row["n"]
@@ -223,6 +229,7 @@ def update_item(db: sqlite3.Connection, user_id: int, item_id: int, values: dict
     """Save an edit. Raises ValueError if the new Item ID is already taken."""
     with write_transaction(db):
         before = get_item(db, item_id)
+        # An edit that leaves the Item ID blank keeps the current one.
         values = {**values, "item_ref": values.get("item_ref") or before["item_ref"]}
         _check_ref_is_free(db, values["item_ref"], own_id=item_id)
         db.execute(
@@ -248,6 +255,7 @@ def update_item(db: sqlite3.Connection, user_id: int, item_id: int, values: dict
                 item_id,
             ),
         )
+        # Only fields whose value differs from the saved one are named in the activity log.
         changed = [
             field
             for field in _EDITABLE_FIELDS
@@ -266,11 +274,8 @@ def change_status(
     sale_pence: int | None = None,
     sold_on: str | None = None,
 ) -> None:
-    """Move an item to a new status. Raises ValueError, changing nothing, if that is not allowed.
-
-    expected_from is the status the person was looking at when they pressed the button. If
-    someone else has changed the item since, the move is refused instead of being applied to
-    a situation the person has not seen.
+    """Move an item to a new status. Raises ValueError, changing nothing, if not allowed.
+    expected_from is the status the person saw. If it has changed since, the move is refused.
     """
     item = get_item(db, item_id)
     if item is None:
@@ -285,20 +290,21 @@ def change_status(
             f"An item cannot move from {status.LABELS[current]} to "
             f"{status.LABELS.get(new_status, new_status)}."
         )
+    # A sale needs a price (in pence) and a date, and the date cannot precede the purchase.
     if new_status == "sold":
         if sale_pence is None or sold_on is None:
             raise ValueError("Enter the sale price and date.")
         if sold_on < item["acquired_on"]:
             raise ValueError("The sale date cannot be before the date acquired.")
 
-    # The WHERE clause repeats the status check, so two people pressing at the same moment
-    # cannot both succeed. The second one finds no matching row.
+    # The WHERE repeats the status check, so only one of two simultaneous moves can succeed.
     cursor = db.execute(
         "UPDATE items SET status = ?, sale_pence = ?, sold_on = ?,"
         " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND status = ?",
         (new_status, sale_pence, sold_on, item_id, current),
     )
     if cursor.rowcount != 1:
+        # Undo the open transaction so the refused move leaves no trace.
         db.rollback()
         raise ValueError("Someone else has changed this item. Check its new status and try again.")
 
@@ -314,6 +320,7 @@ def change_status(
 
 
 def add_note(db: sqlite3.Connection, user_id: int, item_id: int, body: str) -> None:
+    """Add a note written by a person to an item. Raises ValueError if it is empty or too long."""
     body = body.strip()
     if not body:
         raise ValueError("Write something in the note.")
@@ -328,6 +335,7 @@ def add_note(db: sqlite3.Connection, user_id: int, item_id: int, body: str) -> N
 
 
 def list_notes(db: sqlite3.Connection, item_id: int):
+    """Return an item's repair log, oldest first, with authors and linked document titles."""
     return db.execute(
         "SELECT notes.*, users.username, documents.title AS document_title FROM notes"
         " JOIN users ON users.id = notes.user_id"
@@ -346,6 +354,9 @@ def add_photo(
     mime: str,
     size_bytes: int,
 ) -> None:
+    """Record an uploaded photo against an item. The caller has already stored the file.
+    sha256 and ext name the stored file.
+    """
     db.execute(
         "INSERT INTO photos (item_id, user_id, sha256, ext, mime, size_bytes)"
         " VALUES (?, ?, ?, ?, ?, ?)",
@@ -356,4 +367,5 @@ def add_photo(
 
 
 def list_photos(db: sqlite3.Connection, item_id: int):
+    """Return all photos of an item, oldest first."""
     return db.execute("SELECT * FROM photos WHERE item_id = ? ORDER BY id", (item_id,)).fetchall()

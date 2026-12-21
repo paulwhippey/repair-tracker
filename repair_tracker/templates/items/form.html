@@ -1,12 +1,11 @@
 {% extends "base.html" %}
+{# Add/edit item form. #}
 {% block title %}{{ 'Edit item' if item else 'Add an item' }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ 'Edit ' ~ item_code(item['id']) if item else 'Add an item' }}</h1>
 <form method="post" class="two-col">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
-     first submit button. This one is disabled, so Enter does nothing and the form is only
-     saved by the Save button at the bottom. #}
+  {# Disabled so a scanner's Enter cannot submit the form. #}
   <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
   {% macro field(name, label, type='text', hint='', required=False) %}
   <label>{{ label }}{% if required %} <span class="required">(required)</span>{% endif %}
@@ -23,7 +22,6 @@
   {% endif %}
   {{ field('make', 'Make', required=True) }}
   {{ field('model', 'Model', required=True) }}
-  {# The serial number, the tick and its note are one cell, so the tick sits under the box. #}
   <div class="field-group">
     {{ field('serial_number', 'Serial number') }}
     <label class="check"><input type="checkbox" name="no_serial" value="1"{% if form.get('no_serial') %} checked{% endif %}> This item has no serial number</label>

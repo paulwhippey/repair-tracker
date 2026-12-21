@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{# Component page: GET /stock/<id>. #}
 {% block title %}{{ code }} {{ component['part_number'] }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ code }}: {{ component['part_number'] }}</h1>
 <p><a href="{{ url_for('stock.edit_component', component_id=component['id']) }}">Edit details</a>
    <a href="{{ url_for('stock.list_stock') }}">All stock</a>
    <a href="{{ url_for('stock.delete_component', component_id=component['id']) }}">Delete</a></p>
+{# Reorder level 0 means no warning. #}
 {% if component['min_quantity'] > 0 and component['quantity'] <= component['min_quantity'] %}
 <p class="flash error">Low stock. Time to reorder.</p>
 {% endif %}
@@ -26,15 +28,13 @@
     </dl>
   </aside>
   <div class="item-panels">
-    {# The four small panels go in two columns: receive and stock check, then documents and label. #}
     <div class="panel-columns">
       <div class="panel-column">
         <section class="panel">
           <h2>Receive stock</h2>
           <form class="inline" method="post" action="{{ url_for('stock.receive', component_id=component['id']) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
-             first submit button. This one is disabled, so Enter does nothing. #}
+          {# Disabled so a scanner's Enter cannot submit. #}
           <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
             <label>Quantity <input name="quantity" inputmode="numeric" required size="6"></label>
             <label>Price each (£) <input name="unit_cost" inputmode="decimal" value="0.00" size="8"></label>
@@ -46,8 +46,7 @@
           <h2>Stock check</h2>
           <form class="inline" method="post" action="{{ url_for('stock.adjust', component_id=component['id']) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
-             first submit button. This one is disabled, so Enter does nothing. #}
+          {# Disabled so a scanner's Enter cannot submit. #}
           <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
             <label>Number counted <input name="counted" inputmode="numeric" required size="6"></label>
             <label>Reason <input name="reason" maxlength="200" required></label>
@@ -66,7 +65,6 @@
     </div>
   </div>
 </div>
-{# The history runs the full width of the page, under the details panel too. #}
 <div class="item-wide">
     <section class="panel wide">
       <h2>History</h2>

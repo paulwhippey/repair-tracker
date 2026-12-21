@@ -2,8 +2,6 @@
 
 A small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.
 
-> **Version 1.0.** Complete and in daily use on a home network. Everything described below is built and covered by automated tests, and printed barcode labels have been checked on a real P21. See the [changelog](CHANGELOG.md).
-
 The design favours clear, readable code over cleverness.
 
 ## What it does
@@ -62,7 +60,6 @@ flask --app repair_tracker check-stock                  # check the stock figure
 flask --app repair_tracker check-history                # check each item's status history agrees
 flask --app repair_tracker reindex-search               # rebuild the search tables if they ever seem wrong
 ```
-
 
 The database and a generated session secret are kept in the `instance/` folder, which is not committed. Accounts are made from the command line, since there is no sign-up page.
 

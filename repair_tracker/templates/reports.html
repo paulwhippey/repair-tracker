@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{# Reports page: GET /reports. #}
 {% set focus_search = true %}
 {% block title %}Reports - Repair Tracker{% endblock %}
+{# days: average or dash. gl: green for gain, red for loss. #}
 {% macro days(value) %}{% if value is none %}-{% else %}{{ '%.1f'|format(value) }}{% endif %}{% endmacro %}
 {% macro gl(value) %}<span class="{{ 'gain' if value >= 0 else 'loss' }}">{{ value|pounds }}</span>{% endmacro %}
 {% block content %}
@@ -47,6 +49,7 @@
     <tr><td>{{ m['label'] }}</td><td class="num">{{ m['sales']|pounds }}</td><td class="num">{{ m['purchases']|pounds }}</td><td class="num">{{ m['fees']|pounds }}</td><td class="num">{{ m['parts_bought']|pounds }}</td><td class="num">{{ m['money_out']|pounds }}</td><td class="num">{{ gl(m['cash']) }}</td></tr>
     {% endfor %}
     </tbody>
+    {# t holds the chosen year's totals. #}
     {% set t = data['totals'] %}
     <tfoot><tr><th>Total</th><th class="num">{{ t['sales']|pounds }}</th><th class="num">{{ t['purchases']|pounds }}</th><th class="num">{{ t['fees']|pounds }}</th><th class="num">{{ t['parts_bought']|pounds }}</th><th class="num">{{ t['money_out']|pounds }}</th><th class="num">{{ gl(t['cash']) }}</th></tr></tfoot>
   </table>

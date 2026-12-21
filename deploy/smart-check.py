@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
-"""Ask each disk how it is, with smartctl, and write the answers to one file.
-
-This runs as root, because reading a disk's health needs it, and it is kept as small as it can
-be. It does nothing with the answers except put them in a file. The web app, which is not root,
-reads the file and works out what it means. The file is readable by the app's group only.
-
-    smart-check.py            write /var/lib/repair-tracker/smart-status.json
-
-SMART_OUT and SMART_GROUP change the file and who may read it, for tests.
+"""Ask each disk about its health with smartctl and write the answers to one file.
+Runs as root and only saves the answers. The web app reads the file and judges them.
+Usage: smart-check.py (writes /var/lib/repair-tracker/smart-status.json).
+SMART_OUT and SMART_GROUP change the file and its group, for tests.
 """
 
 import grp
@@ -21,17 +16,19 @@ from pathlib import Path
 
 OUT = Path(os.environ.get("SMART_OUT", "/var/lib/repair-tracker/smart-status.json"))
 GROUP = os.environ.get("SMART_GROUP", "repairtracker")
-# An absolute path, because this runs as root and must not search PATH for the program.
+# Absolute path: this runs as root and must not search PATH.
 SMARTCTL = os.environ.get("SMART_SMARTCTL", "/usr/sbin/smartctl")
+# Seconds to wait for one smartctl run.
 TIMEOUT = 60
-# What the scan may name. It comes from the kernel, but nothing odd is ever passed on.
+# Only device names and types matching these are passed to smartctl.
 _DEVICE = re.compile(r"^/dev/[A-Za-z0-9/_-]{1,40}$")
 _TYPE = re.compile(r"^[A-Za-z0-9,+_-]{1,30}$")
 
 
 def smartctl(*args: str) -> dict:
-    """Run smartctl with JSON output and return what it printed. Its exit status is a set of
-    flags that are non-zero for any warning, so it is not treated as a failure."""
+    """Run smartctl and return its JSON output as a dict.
+    Its exit status is non-zero for any warning, so it is not treated as a failure.
+    """
     try:
         done = subprocess.run(
             [SMARTCTL, "-j", *args],  # nosec B603: fixed program, arguments checked in collect()
@@ -41,7 +38,7 @@ def smartctl(*args: str) -> dict:
             check=False,
         )
     except FileNotFoundError:
-        raise
+        raise  # collect() reports that smartmontools is missing
     except subprocess.TimeoutExpired:
         return {"error": "smartctl did not answer in time"}
     try:
@@ -52,6 +49,9 @@ def smartctl(*args: str) -> dict:
 
 
 def collect() -> dict:
+    """Ask smartctl about every disk. Return the time checked and one answer per disk.
+    Has an "error" entry if smartctl is not installed.
+    """
     result: dict = {"checked": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "disks": []}
     try:
         scan = smartctl("--scan")
@@ -63,6 +63,7 @@ def collect() -> dict:
         kind = device.get("type") if isinstance(device, dict) else None
         if not isinstance(name, str) or not _DEVICE.match(name):
             continue
+        # -H health verdict, -A attributes, -i model and serial number.
         args = ["-H", "-A", "-i"]
         if isinstance(kind, str) and _TYPE.match(kind):
             args += ["-d", kind]
@@ -73,14 +74,15 @@ def collect() -> dict:
 
 
 def write(result: dict) -> None:
-    """Write the file so that it is all there or not there at all."""
+    """Write the result file in one step, so it is never half written."""
     OUT.parent.mkdir(parents=True, exist_ok=True)
     temp = OUT.with_name(OUT.name + ".tmp")
+    # Write a temporary file, then swap it in.
     temp.write_text(json.dumps(result, indent=1))
     try:
         os.chown(temp, 0, grp.getgrnam(GROUP).gr_gid)
     except (KeyError, PermissionError):
-        pass  # no such group here, or not root: leave the owner as it is
+        pass  # no such group, or not root: leave the owner alone
     os.chmod(temp, 0o640)
     os.replace(temp, OUT)
 

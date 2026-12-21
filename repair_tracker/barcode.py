@@ -1,16 +1,10 @@
 """Code 128 barcodes, for the labels and the USB scanner.
-
-Only what the app needs is here. A code is either all digits (an Item ID), which is packed two
-digits to a symbol in subset C, or short text such as C-0001, which uses subset B. Each symbol
-is 11 modules wide: three bars and three spaces. The stop symbol is 13.
-
-The result is a string of modules, "1" for a bar and "0" for a space, starting with the start
-symbol. The blank space that scanners need on each side (the quiet zone) is not included.
-Drawing the modules, at whatever size fits, is up to the caller.
+Digit-only codes of even length use subset C, anything else uses subset B.
+The result is a string of modules ("1" bar, "0" space), without the quiet zone.
 """
 
-# The widths of the bars and spaces in each symbol, in order, starting with a bar. Index is the
-# symbol's value. 103 to 105 are the three start symbols and 106 is the stop symbol.
+# Bar and space widths of each symbol, starting with a bar. Index is the symbol value.
+# 103 to 105 are start symbols and 106 is stop.
 _PATTERNS = (
     "212222 222122 222221 121223 121322 131222 122213 122312 132212 221213"
     " 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132"
@@ -28,10 +22,10 @@ _PATTERNS = (
 START_B = 104
 START_C = 105
 STOP = 106
-SWITCH_TO_C = 99
+SWITCH_TO_C = 99  # not used: a code stays in one subset
 MODULES_PER_SYMBOL = 11
 STOP_MODULES = 13
-MAX_LENGTH = 40  # longer than any code the app makes, and still far too long for a small label
+MAX_LENGTH = 40  # longer than any code the app makes
 
 
 class BarcodeError(ValueError):
@@ -39,24 +33,30 @@ class BarcodeError(ValueError):
 
 
 def _modules(symbol: int) -> str:
-    out = []
+    """Return the modules of one symbol ("1" bar, "0" space): 11, or 13 for stop."""
+    pieces = []
     bar = True
     for width in _PATTERNS[symbol]:
-        out.append(("1" if bar else "0") * int(width))
+        pieces.append(("1" if bar else "0") * int(width))
         bar = not bar
-    return "".join(out)
+    return "".join(pieces)
 
 
 def symbols(text: str) -> list[int]:
-    """The symbol values for the text, from the start symbol to the check symbol."""
+    """Return the symbol values for the text, from start to check symbol (no stop).
+
+    Raises BarcodeError if the text is empty, too long, or not plain printable characters.
+    """
     if not text or len(text) > MAX_LENGTH:
         raise BarcodeError(f"A barcode needs 1 to {MAX_LENGTH} characters.")
-    if any(not 32 <= ord(ch) <= 126 for ch in text):
+    if any(not 32 <= ord(character) <= 126 for character in text):
         raise BarcodeError("A barcode can hold only plain letters, digits and punctuation.")
+    # Subset C packs two digits per symbol. Subset B is one symbol per character, code less 32.
     if text.isdigit() and len(text) % 2 == 0:
-        values = [START_C] + [int(text[i : i + 2]) for i in range(0, len(text), 2)]
+        values = [START_C] + [int(text[start : start + 2]) for start in range(0, len(text), 2)]
     else:
-        values = [START_B] + [ord(ch) - 32 for ch in text]
+        values = [START_B] + [ord(character) - 32 for character in text]
+    # Check symbol: start value plus each symbol times its position, modulo 103.
     check = (
         values[0] + sum(position * value for position, value in enumerate(values[1:], 1))
     ) % 103
@@ -64,10 +64,10 @@ def symbols(text: str) -> list[int]:
 
 
 def encode(text: str) -> str:
-    """The barcode as a string of modules, "1" for a bar and "0" for a space."""
+    """Return the barcode as a string of modules, "1" for a bar and "0" for a space."""
     return "".join(_modules(value) for value in symbols(text)) + _modules(STOP)
 
 
 def width_in_modules(text: str) -> int:
-    """How many modules wide the barcode is, not counting the quiet zones."""
+    """Return the barcode width in modules, without the quiet zones."""
     return len(symbols(text)) * MODULES_PER_SYMBOL + STOP_MODULES

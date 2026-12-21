@@ -1,12 +1,11 @@
 {% extends "base.html" %}
+{# Add/edit component form. #}
 {% block title %}{{ 'Edit component' if component else 'Add a component' }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ 'Edit ' ~ component_code(component['id']) if component else 'Add a component' }}</h1>
 <form method="post" class="two-col">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
-     first submit button. This one is disabled, so Enter does nothing and the form is only
-     saved by the Save button at the bottom. #}
+  {# Disabled so a scanner's Enter cannot submit the form. #}
   <button type="submit" hidden disabled tabindex="-1" aria-hidden="true">Do not save</button>
   {% macro field(name, label, hint='', required=False) %}
   <label>{{ label }}{% if required %} <span class="required">(required)</span>{% endif %}
@@ -21,6 +20,7 @@
   {{ field('package', 'Package', 'For example: TO-92 or 0805', required=True) }}
   {{ field('location', 'Location', 'For example: Drawer B3', required=True) }}
   {{ field('min_quantity', 'Reorder level', 'Warn when stock falls to this number. Leave at 0 for no warning.') }}
+  {# Quantity and cost only when adding; later changes go through stock movements. #}
   {% if not component %}
   {{ field('quantity', 'Quantity in stock now') }}
   {{ field('unit_cost', 'Price each (£)', 'Held to the nearest penny.') }}

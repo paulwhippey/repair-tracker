@@ -1,4 +1,4 @@
-"""Settings that are changed from the Config page. Each is a name and a text value."""
+"""Stores settings changed on the Config page, each a name and a text value."""
 
 import sqlite3
 
@@ -7,11 +7,13 @@ from .db import write_transaction
 
 
 def get(db: sqlite3.Connection, name: str, default: str | None = None) -> str | None:
+    """Return a setting's value, or `default` if it was never set."""
     row = db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
     return row["value"] if row else default
 
 
 def put(db: sqlite3.Connection, user_id: int, name: str, value: str) -> None:
+    """Create or change a setting and log who did it."""
     with write_transaction(db):
         db.execute(
             "INSERT INTO settings (name, value, updated_by) VALUES (?, ?, ?)"
@@ -24,6 +26,7 @@ def put(db: sqlite3.Connection, user_id: int, name: str, value: str) -> None:
 
 
 def remove(db: sqlite3.Connection, user_id: int, name: str) -> bool:
+    """Delete a setting. Return True if it existed."""
     with write_transaction(db):
         removed = db.execute("DELETE FROM settings WHERE name = ?", (name,)).rowcount == 1
         if removed:
@@ -36,7 +39,7 @@ PRINTER_DENSITY = "printer_density"
 
 
 def printer_config(db: sqlite3.Connection) -> tuple[str | None, int]:
-    """The label printer's Bluetooth address (None if not set) and its print darkness."""
+    """Return the label printer's Bluetooth address (None if unset) and print darkness."""
     address = get(db, PRINTER_ADDRESS)
     try:
         density = printer.parse_density(get(db, PRINTER_DENSITY, str(printer.DEFAULT_DENSITY)))
@@ -46,5 +49,5 @@ def printer_config(db: sqlite3.Connection) -> tuple[str | None, int]:
 
 
 def theme(db: sqlite3.Connection) -> str:
-    """The name of the colour scheme in use. Anything stored that is not a scheme is ignored."""
+    """Return the colour scheme name. An unknown stored value gives the default."""
     return themes.choose(get(db, themes.SETTING))

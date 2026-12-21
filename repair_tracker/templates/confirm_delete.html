@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{# Shared delete confirmation page. #}
 {% block title %}{{ heading }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ heading }}</h1>
+{# Blocked deletes show no form. #}
 {% if blocked %}
 <p class="flash error" role="alert">{{ blocked }}</p>
 <p><a href="{{ cancel_url }}">Go back</a></p>

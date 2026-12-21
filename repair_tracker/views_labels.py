@@ -1,4 +1,4 @@
-"""Label images, and the /go/ address that opens the item or component for a code."""
+"""Label images, and /go/<code>, which opens the item or component for a code."""
 
 from pathlib import Path
 
@@ -8,25 +8,32 @@ from flask import (
     abort,
     current_app,
     flash,
-    g,
     redirect,
     request,
     url_for,
+)
+from flask import (
+    g as request_state,
 )
 
 from . import activity, auth, items, labels, printer, search, settings, stock
 from .db import get_db
 
-bp = Blueprint("labels", __name__)
+blueprint = Blueprint("labels", __name__)
 
 
-@bp.before_request
+@blueprint.before_request
 def _require_login():
+    """Require a signed-in user for every page here."""
     return auth.require_login()
 
 
 def panel(kind: str, record_id: int, code: str) -> dict:
-    """What an item or component page needs to show its label."""
+    """Collect what an item or component page needs to show its label.
+
+    kind is "item" or "component". Returns a dict: code, error, png and print_url
+    (None if printing is not possible).
+    """
     error = None
     try:
         labels.module_dots(code, current_app.config["LABEL_LENGTH_DOTS"])
@@ -37,8 +44,7 @@ def panel(kind: str, record_id: int, code: str) -> dict:
         if kind == "item"
         else ("labels.component_label", "component_id")
     )
-    # The Print button is shown only where printing can work: this computer can open a
-    # Bluetooth connection, and a printer has been set up on the Config page.
+    # Show the Print button only if Bluetooth works here and a printer is set up.
     can_print = error is None and printing_ready()
     print_endpoint = "labels.print_item" if kind == "item" else "labels.print_component"
     return {
@@ -50,16 +56,18 @@ def panel(kind: str, record_id: int, code: str) -> dict:
 
 
 def printing_ready() -> bool:
+    """Return True if this computer can print over Bluetooth and a printer is set up."""
     return printer.supported() and settings.printer_config(get_db())[0] is not None
 
 
 def lock_file() -> Path:
+    """Return the lock file that stops two print jobs using the printer at once."""
     return Path(current_app.config["DATABASE"]).parent / "printer.lock"
 
 
-@bp.route("/go/<code>")
-def go(code: str):
-    """Open the item or component for a code such as R-0042, C-0107 or a 12 digit Item ID."""
+@blueprint.route("/go/<code>")
+def open_by_code(code: str):
+    """GET /go/<code>: open the item or component for a code (R-0042, C-0107, Item ID)."""
     found = search.find_by_code(get_db(), code)
     if isinstance(found, tuple):
         kind, record_id = found
@@ -70,6 +78,7 @@ def go(code: str):
 
 
 def _png(image, filename: str) -> Response:
+    """Return the label as a PNG response, a download if the address has ?download=1."""
     response = Response(labels.to_png(image), mimetype="image/png")
     if request.args.get("download") == "1":
         response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -77,14 +86,16 @@ def _png(image, filename: str) -> Response:
 
 
 def _size() -> dict:
+    """Return the label size in dots as keyword arguments for the label code."""
     return {
         "length": current_app.config["LABEL_LENGTH_DOTS"],
         "height": current_app.config["LABEL_HEIGHT_DOTS"],
     }
 
 
-@bp.route("/labels/item/<int:item_id>.png")
+@blueprint.route("/labels/item/<int:item_id>.png")
 def item_label(item_id: int):
+    """GET /labels/item/<id>.png: send the item's label. 404 if there is no item."""
     item = items.get_item(get_db(), item_id)
     if item is None:
         abort(404)
@@ -95,8 +106,9 @@ def item_label(item_id: int):
     return _png(image, f"label-{item['item_ref']}.png")
 
 
-@bp.route("/labels/component/<int:component_id>.png")
+@blueprint.route("/labels/component/<int:component_id>.png")
 def component_label(component_id: int):
+    """GET /labels/component/<id>.png: send the component's label."""
     component = stock.get_component(get_db(), component_id)
     if component is None:
         abort(404)
@@ -109,7 +121,10 @@ def component_label(component_id: int):
 
 
 def _print(image, code: str, back: str):
-    """Send a label to the printer and go back to the page it was printed from."""
+    """Send a label to the printer, then go back to `back`.
+
+    code is used for the activity log and message. Problems are flashed, not raised.
+    """
     address, density = settings.printer_config(get_db())
     if not printer.supported():
         flash("This computer cannot print over Bluetooth. Printing is done by the host.", "error")
@@ -121,15 +136,17 @@ def _print(image, code: str, back: str):
         except printer.PrinterError as problem:
             flash(str(problem), "error")
         else:
+            # Printing has already happened, so save the log entry now.
             db = get_db()
-            activity.record(db, g.user["id"], "label_printed", code)
+            activity.record(db, request_state.user["id"], "label_printed", code)
             db.commit()
             flash(f"Label {code} sent to the printer.", "success")
     return redirect(back)
 
 
-@bp.route("/labels/item/<int:item_id>/print", methods=("POST",))
+@blueprint.route("/labels/item/<int:item_id>/print", methods=("POST",))
 def print_item(item_id: int):
+    """POST /labels/item/<id>/print: print the item's label, then go back to the item."""
     item = items.get_item(get_db(), item_id)
     if item is None:
         abort(404)
@@ -141,8 +158,9 @@ def print_item(item_id: int):
     return _print(image, item["item_ref"], url_for("items.show_item", item_id=item_id))
 
 
-@bp.route("/labels/component/<int:component_id>/print", methods=("POST",))
+@blueprint.route("/labels/component/<int:component_id>/print", methods=("POST",))
 def print_component(component_id: int):
+    """POST /labels/component/<id>/print: print the component's label, then go back to it."""
     component = stock.get_component(get_db(), component_id)
     if component is None:
         abort(404)

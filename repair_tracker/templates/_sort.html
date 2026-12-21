@@ -1,4 +1,4 @@
-{# A sortable column heading. Pass one entry from sorting.headings(). #}
+{# Sortable column heading. #}
 {% macro sort_th(head) %}
 <th{% if head['aria_sort'] %} aria-sort="{{ head['aria_sort'] }}"{% endif %}><a class="sort" href="{{ head['url'] }}">{{ head['label'] }}{% if head['arrow'] %} <span aria-hidden="true">{{ head['arrow'] }}</span>{% endif %}</a></th>
 {% endmacro %}

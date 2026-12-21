@@ -1,25 +1,12 @@
-"""The numbers on the Reports page, worked out for one year.
+"""The figures on the Reports page for one year. No web code: it takes the database,
+a year and a time zone, and returns plain data. Money is whole pence.
 
-Nothing here knows about the web. It takes the database, a year and a time zone and returns
-plain data, so the figures can be tested against each other.
-
-How each figure is counted, which was agreed before this was built:
-
-- Money in is the sale price, in the month the item was sold.
-- Money out is what was paid for an item in the month it was acquired, its fees in the month it
-  was sold (fees are selling fees and have no date of their own), and parts in the month they
-  were bought, which is when stock was received. Opening stock is not counted as bought, since
-  it was entered to start the records and is not a purchase in that month.
-- Profit uses the cost of parts when they were used, as the item page does. It is counted in the
-  month an item was sold: the sale, less what was paid, its fees and the parts used on it.
-- A scrapped item is a loss, in the month it was scrapped. It counts what was paid and the
-  parts used, and not fees.
-- Parts bought and parts used are shown side by side, and clearly named, because buying parts
-  and using them are different months.
-
-Money is whole pence. A time stored in UTC is turned into a UK date before its month is taken,
-so something done just after midnight in summer lands in the right month. Dates that were typed
-in (acquired on, sold on) are used as they are.
+Counting rules:
+- Money in: the sale price, in the month sold.
+- Money out: purchase price (month acquired), fees (month sold), parts bought (month received).
+- Profit: counted in the month sold. Sale, less purchase, fees and parts used on the item.
+- A scrapped item is a loss in the month scrapped: purchase price and parts used, no fees.
+- UTC times become UK dates before the month is taken. Typed-in dates are used as they are.
 """
 
 import sqlite3
@@ -27,16 +14,19 @@ from datetime import date, tzinfo
 
 from . import items, profit, stages, status, stock
 
-MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+# Allowed range for the year in the web address.
 MIN_YEAR, MAX_YEAR = 2000, 2100
+
+MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def month_keys(year: int) -> list[str]:
+    """Return the twelve month keys of a year, "2025-01" to "2025-12"."""
     return [f"{year}-{month:02d}" for month in range(1, 13)]
 
 
 def parse_year(text: str | None, default: int) -> int:
-    """The year from a web address. Raises ValueError if it is not a sensible year."""
+    """Read the year from a web address. Raises ValueError if it is not a sensible year."""
     if text is None or text == "":
         return default
     if not text.isdigit() or len(text) != 4 or not MIN_YEAR <= int(text) <= MAX_YEAR:
@@ -45,7 +35,8 @@ def parse_year(text: str | None, default: int) -> int:
 
 
 def available_years(db: sqlite3.Connection, current: int) -> list[int]:
-    """The years worth offering: from the earliest year with any data to this year."""
+    """List the years to offer: from the earliest year with data up to this year."""
+    # The first four characters of each date or timestamp are the year.
     rows = db.execute(
         "SELECT y FROM ("
         " SELECT substr(acquired_on, 1, 4) AS y FROM items"
@@ -53,30 +44,40 @@ def available_years(db: sqlite3.Connection, current: int) -> list[int]:
         " UNION ALL SELECT substr(created_at, 1, 4) FROM stock_movements"
         " UNION ALL SELECT substr(created_at, 1, 4) FROM parts_used)"
     ).fetchall()
-    found = [int(r["y"]) for r in rows if r["y"].isdigit() and MIN_YEAR <= int(r["y"]) <= MAX_YEAR]
+    found = [
+        int(row["y"])
+        for row in rows
+        if row["y"].isdigit() and MIN_YEAR <= int(row["y"]) <= MAX_YEAR
+    ]
     if not found:
         return [current]
     return list(range(min(found), max(max(found), current) + 1))
 
 
 def _local_month(stamp: str, zone: tzinfo) -> str:
+    """Return the month key ("2025-03") of a UTC timestamp, in the given time zone."""
     day = stages.local_date(stamp, zone)
     return f"{day.year}-{day.month:02d}"
 
 
 def _mean(values: list[int]) -> float | None:
+    """Return the average to one decimal place, or None for an empty list."""
     return round(sum(values) / len(values), 1) if values else None
 
 
 def _days_between(start: str, end: date) -> int:
-    """Whole days from a typed-in date to another. Never negative."""
+    """Count whole days from a typed-in date to another, never below zero."""
     return max(0, (end - date.fromisoformat(start)).days)
 
 
 def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
-    """Every report for one year."""
+    """Work out every figure on the Reports page for one year.
+
+    Returns a dict: year, months, totals, parts_ranking and parts_unused. Money is in pence.
+    """
     keys = month_keys(year)
 
+    # A new dict with a zero for each month.
     def blank() -> dict:
         return dict.fromkeys(keys, 0)
 
@@ -86,27 +87,27 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
         "              WHERE p.item_id = items.id) AS parts_pence"
         " FROM items ORDER BY items.id"
     ).fetchall()
+    # Latest scrapping counts (an item can be restored and scrapped again). First repair counts.
     scrapped_at = {
-        r["item_id"]: r["at"]
-        for r in db.execute(
+        row["item_id"]: row["at"]
+        for row in db.execute(
             "SELECT item_id, MAX(created_at) AS at FROM status_changes"
             " WHERE to_status = 'scrapped' GROUP BY item_id"
         )
     }
     repaired_at = {
-        r["item_id"]: r["at"]
-        for r in db.execute(
+        row["item_id"]: row["at"]
+        for row in db.execute(
             "SELECT item_id, MIN(created_at) AS at FROM status_changes"
             " WHERE to_status = 'repaired' GROUP BY item_id"
         )
     }
 
-    # ---- money in and out, and profit --------------------------------------------------
     sales, purchases, fees, bought = blank(), blank(), blank(), blank()
     sold_count, sold_cost = blank(), blank()
     scrapped_count, scrapped_loss = blank(), blank()
-    acquired_count, repaired_count, repaired_days = blank(), blank(), {k: [] for k in keys}
-    sold_days = {k: [] for k in keys}
+    acquired_count, repaired_count, repaired_days = blank(), blank(), {key: [] for key in keys}
+    sold_days = {key: [] for key in keys}
 
     for item in all_items:
         acquired_month = item["acquired_on"][:7]
@@ -133,6 +134,7 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
                 )
 
         if item["status"] == "scrapped":
+            # Older records may have no status change, so use the last update time.
             stamp = scrapped_at.get(item["id"]) or item["updated_at"]
             month = _local_month(stamp, zone)
             if month in scrapped_loss:
@@ -148,6 +150,7 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
                 repaired_count[month] += 1
                 repaired_days[month].append(_days_between(item["acquired_on"], repaired_on))
 
+    # Opening stock is not a purchase, so only "received" movements count.
     for row in db.execute(
         "SELECT created_at, change, unit_cost_pence FROM stock_movements WHERE reason = 'received'"
     ):
@@ -155,7 +158,6 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
         if month in bought:
             bought[month] += row["change"] * (row["unit_cost_pence"] or 0)
 
-    # ---- parts used --------------------------------------------------------------------
     used = blank()
     per_part: dict[int, dict] = {}
     for line in db.execute(
@@ -184,46 +186,41 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
         entry["cost"] += cost
     ranking = sorted(
         per_part.values(),
-        key=lambda e: (-e["uses"], -e["quantity"], e["part_number"].casefold()),
+        key=lambda entry: (-entry["uses"], -entry["quantity"], entry["part_number"].casefold()),
     )
     unused = [
         {
-            "part_number": c["part_number"],
-            "description": c["description"],
-            "in_stock": c["quantity"],
-            "stock_value": c["quantity"] * c["avg_cost_pence"],
+            "part_number": component["part_number"],
+            "description": component["description"],
+            "in_stock": component["quantity"],
+            "stock_value": component["quantity"] * component["avg_cost_pence"],
         }
-        for c in db.execute(
+        for component in db.execute(
             "SELECT id, part_number, description, quantity, avg_cost_pence FROM components"
             " ORDER BY part_number COLLATE NOCASE"
         )
-        if c["id"] not in per_part
+        if component["id"] not in per_part
     ]
 
-    # ---- put the months together -------------------------------------------------------
     months = []
     for index, key in enumerate(keys):
-        out = purchases[key] + fees[key] + bought[key]
+        money_out = purchases[key] + fees[key] + bought[key]
         months.append(
             {
                 "key": key,
                 "label": MONTH_NAMES[index],
-                # money in and out
                 "sales": sales[key],
                 "purchases": purchases[key],
                 "fees": fees[key],
                 "parts_bought": bought[key],
-                "money_out": out,
-                "cash": sales[key] - out,
-                # profit, counted in the month of the sale (or of the scrapping)
+                "money_out": money_out,
+                "cash": sales[key] - money_out,
                 "sold": sold_count[key],
                 "cost_of_sold": sold_cost[key],
                 "scrapped": scrapped_count[key],
                 "scrapped_loss": scrapped_loss[key],
                 "profit": sales[key] - sold_cost[key] - scrapped_loss[key],
-                # parts
                 "parts_used": used[key],
-                # repairs
                 "acquired": acquired_count[key],
                 "repaired": repaired_count[key],
                 "days_to_repair": _mean(repaired_days[key]),
@@ -231,11 +228,12 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
             }
         )
 
+    # Sum one figure over the twelve months.
     def total(name: str) -> int:
-        return sum(m[name] for m in months)
+        return sum(month[name] for month in months)
 
-    all_repair_days = [d for k in keys for d in repaired_days[k]]
-    all_sold_days = [d for k in keys for d in sold_days[k]]
+    all_repair_days = [days for key in keys for days in repaired_days[key]]
+    all_sold_days = [days for key in keys for days in sold_days[key]]
     return {
         "year": year,
         "months": months,
@@ -268,7 +266,7 @@ def build(db: sqlite3.Connection, year: int, zone: tzinfo) -> dict:
 
 
 def overview(db: sqlite3.Connection) -> dict:
-    """The figures that are not about a particular year: where items are now, and the totals."""
+    """Return the figures not tied to a year: items by status, totals and low stock."""
     return {
         "counts": items.count_by_status(db),
         "statuses": status.STATUSES,

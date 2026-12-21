@@ -8,12 +8,14 @@ from flask import (
     abort,
     current_app,
     flash,
-    g,
     redirect,
     render_template,
     request,
     send_file,
     url_for,
+)
+from flask import (
+    g as request_state,
 )
 
 from . import (
@@ -34,18 +36,20 @@ from . import (
 from .db import get_db
 from .money import parse_pounds, pence_to_input
 
-bp = Blueprint("items", __name__)
+blueprint = Blueprint("items", __name__)
 
 MAX_PHOTOS_PER_UPLOAD = 5
 
 
-@bp.before_request
+@blueprint.before_request
 def _require_login():
-    # Applies to every page in this file, so a new page cannot forget to ask for a login.
+    """Send anyone who is not signed in to the login page."""
+    # Runs before every page here, so a new page cannot skip the login check.
     return auth.require_login()
 
 
 def _get_item_or_404(item_id: int):
+    """Return the item with this id, or show a 404 page."""
     item = items.get_item(get_db(), item_id)
     if item is None:
         abort(404)
@@ -53,7 +57,7 @@ def _get_item_or_404(item_id: int):
 
 
 def _form_from_item(item) -> dict:
-    """Text for the edit form, taken from a saved item."""
+    """Return the edit form's text values from a saved item."""
     form = {
         "item_ref": item["item_ref"],
         "make": item["make"],
@@ -72,14 +76,17 @@ def _form_from_item(item) -> dict:
     return form
 
 
-@bp.route("/")
+@blueprint.route("/")
 def home():
-    """The site's address opens the Items list."""
+    """Redirect the site's address, /, to the Items list."""
     return redirect(url_for("items.list_items"))
 
 
-@bp.route("/items")
+@blueprint.route("/items")
 def list_items():
+    """GET /items: show the Items list, filtered, sorted and paged from the address.
+    A bad value in the address gives a 400 error.
+    """
     status_filter = request.args.get("status") or None
     if status_filter is not None and status_filter not in status.STATUSES:
         abort(400, "Unknown status.")
@@ -99,8 +106,10 @@ def list_items():
     found = listing.filter_items(found, make, date_from, date_to)
     found = sorting.sort_rows(found, column, direction)
     shown, page, pages = listing.paginate(found, int(page_text))
-    # What a click on a heading, a status or a page number must carry along.
-    filters = {k: v for k, v in (("make", make), ("from", date_from), ("to", date_to)) if v}
+    # Filters that every heading, status and page link must keep.
+    filters = {
+        key: value for key, value in (("make", make), ("from", date_from), ("to", date_to)) if value
+    }
     sort = {"sort": column.key, "dir": direction} if "sort" in request.args else {}
     heads = sorting.headings(
         listing.ITEM_COLUMNS,
@@ -124,16 +133,15 @@ def list_items():
         filters=filters,
         filtered=bool(filters),
         backwards=backwards,
-        # The status links carry the sort and the filters with them, but only a sort that
-        # was chosen, so the plain list has plain links.
+        # Status links keep the sort and filters, but only a sort that was chosen.
         keep={**sort, **filters},
-        # The page links carry everything, including the status.
+        # Page links keep everything, including the status.
         page_args={**sort, **filters, **({"status": status_filter} if status_filter else {})},
     )
 
 
 def _date_arg(name: str) -> str | None:
-    """A date from the address, such as ?from=2026-12-01, or None. Anything else is a 400."""
+    """Return a date from the address, such as ?from=2026-12-01, or None. A bad date is a 400."""
     text = request.args.get(name, "").strip()
     if not text:
         return None
@@ -144,6 +152,7 @@ def _date_arg(name: str) -> str | None:
 
 
 def _new_item_form(form, errors, status_code=200):
+    """Show the add item form with a suggested Item ID, using the given HTTP status."""
     suggestion = items.next_item_ref(get_db(), date.today().isoformat())
     return (
         render_template(
@@ -153,13 +162,16 @@ def _new_item_form(form, errors, status_code=200):
     )
 
 
-@bp.route("/items/new", methods=("GET", "POST"))
+@blueprint.route("/items/new", methods=("GET", "POST"))
 def new_item():
+    """GET /items/new: show the add item form. POST: save it, then go to the item.
+    Mistakes show the form again with a 400 status.
+    """
     if request.method == "POST":
         values, errors = items.validate_item_form(request.form)
         if not errors:
             try:
-                item_id = items.create_item(get_db(), g.user["id"], values)
+                item_id = items.create_item(get_db(), request_state.user["id"], values)
             except ValueError as error:
                 errors["item_ref"] = str(error)
             else:
@@ -170,8 +182,9 @@ def new_item():
     return _new_item_form(form, {})
 
 
-@bp.route("/items/<int:item_id>")
+@blueprint.route("/items/<int:item_id>")
 def show_item(item_id: int):
+    """GET /items/<id>: show one item, with its log, photos, parts and profit."""
     db = get_db()
     item = _get_item_or_404(item_id)
     zone = ZoneInfo(current_app.config["TIMEZONE"])
@@ -192,20 +205,25 @@ def show_item(item_id: int):
         library=documents.list_documents(db),
         money=profit.summary(db, item),
         parts_editable=item["status"] in stock.PARTS_EDITABLE,
-        available=[c for c in stock.list_components(db) if c["quantity"] > 0],
+        available=[
+            component for component in stock.list_components(db) if component["quantity"] > 0
+        ],
         label=views_labels.panel("item", item_id, item["item_ref"]),
     )
 
 
-@bp.route("/items/<int:item_id>/edit", methods=("GET", "POST"))
+@blueprint.route("/items/<int:item_id>/edit", methods=("GET", "POST"))
 def edit_item(item_id: int):
+    """GET /items/<id>/edit: show the edit form. POST: save it.
+    The sale price and date can only be edited once the item is sold.
+    """
     item = _get_item_or_404(item_id)
     is_sold = item["status"] == "sold"
     if request.method == "POST":
         values, errors = items.validate_item_form(request.form, is_sold=is_sold, creating=False)
         if not errors:
             try:
-                items.update_item(get_db(), g.user["id"], item_id, values)
+                items.update_item(get_db(), request_state.user["id"], item_id, values)
             except ValueError as error:
                 errors["item_ref"] = str(error)
             else:
@@ -218,8 +236,11 @@ def edit_item(item_id: int):
     return render_template("items/form.html", form=_form_from_item(item), errors={}, item=item)
 
 
-@bp.route("/items/<int:item_id>/status", methods=("POST",))
+@blueprint.route("/items/<int:item_id>/status", methods=("POST",))
 def change_status(item_id: int):
+    """POST /items/<id>/status: move an item to a new status, then show the item.
+    The form sends the status the person saw, so a clash with someone else is refused.
+    """
     _get_item_or_404(item_id)
     db = get_db()
     new_status = request.form.get("new_status", "")
@@ -230,7 +251,7 @@ def change_status(item_id: int):
             sold_on = items.parse_date(request.form.get("sold_on", ""))
         items.change_status(
             db,
-            g.user["id"],
+            request_state.user["id"],
             item_id,
             new_status,
             expected_from=request.form.get("from_status", ""),
@@ -245,11 +266,12 @@ def change_status(item_id: int):
     return redirect(url_for("items.show_item", item_id=item_id))
 
 
-@bp.route("/items/<int:item_id>/notes", methods=("POST",))
+@blueprint.route("/items/<int:item_id>/notes", methods=("POST",))
 def add_note(item_id: int):
+    """POST /items/<id>/notes: add a note, then show the item."""
     _get_item_or_404(item_id)
     try:
-        items.add_note(get_db(), g.user["id"], item_id, request.form.get("body", ""))
+        items.add_note(get_db(), request_state.user["id"], item_id, request.form.get("body", ""))
     except ValueError as error:
         flash(str(error), "error")
     else:
@@ -257,10 +279,13 @@ def add_note(item_id: int):
     return redirect(url_for("items.show_item", item_id=item_id))
 
 
-@bp.route("/items/<int:item_id>/photos", methods=("POST",))
+@blueprint.route("/items/<int:item_id>/photos", methods=("POST",))
 def upload_photos(item_id: int):
+    """POST /items/<id>/photos: add up to five photos, then show the item.
+    Files are checked by content, not name. A bad one is skipped with a message.
+    """
     _get_item_or_404(item_id)
-    uploads = [f for f in request.files.getlist("photo") if f.filename]
+    uploads = [file for file in request.files.getlist("photo") if file.filename]
     if not uploads:
         flash("Choose a photo to upload.", "error")
         return redirect(url_for("items.show_item", item_id=item_id))
@@ -271,8 +296,7 @@ def upload_photos(item_id: int):
     db = get_db()
     saved = 0
     for upload in uploads:
-        # Read one byte more than the limit, so an oversized file is noticed without
-        # holding all of it in memory.
+        # Read one byte over the limit to spot a too-big file without loading all of it.
         data = upload.read(images.MAX_PHOTO_BYTES + 1)
         if len(data) > images.MAX_PHOTO_BYTES:
             flash("A photo was larger than 10 MB and was not added.", "error")
@@ -283,10 +307,9 @@ def upload_photos(item_id: int):
             continue
         ext, mime = kind
         sha = images.store(current_app.config["UPLOAD_DIR"], data, ext)
-        items.add_photo(db, g.user["id"], item_id, sha, ext, mime, len(data))
+        items.add_photo(db, request_state.user["id"], item_id, sha, ext, mime, len(data))
         try:
-            # Made now so the page the person lands on loads quickly. If it cannot be, the
-            # page falls back to the full size picture.
+            # Made now so the next page loads fast. If it fails, the full size photo is used.
             images.ensure_thumbnail(current_app.config["UPLOAD_DIR"], sha, ext)
         except (images.ThumbnailError, OSError):
             pass
@@ -296,28 +319,32 @@ def upload_photos(item_id: int):
     return redirect(url_for("items.show_item", item_id=item_id))
 
 
-@bp.route("/photos/<int:photo_id>")
+@blueprint.route("/photos/<int:photo_id>")
 def show_photo(photo_id: int):
+    """GET /photos/<id>: send a photo's full size file, or a 404 page."""
     row = get_db().execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
     if row is None:
         abort(404)
+    # The path comes from the stored hash and extension, never from user text.
     path = images.path_for(current_app.config["UPLOAD_DIR"], row["sha256"], row["ext"])
     if not path.is_file():
         abort(404)
     response = send_file(path, mimetype=row["mime"])
-    # Even if a file were not really an image, the browser must not run it as a page.
+    # Stops the browser running a non-image file as a page.
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return response
 
 
-@bp.route("/photos/<int:photo_id>/delete", methods=("GET", "POST"))
+@blueprint.route("/photos/<int:photo_id>/delete", methods=("GET", "POST"))
 def delete_photo(photo_id: int):
+    """GET /photos/<id>/delete: ask to confirm. POST: delete the photo."""
     photo = removal.get_photo(get_db(), photo_id)
     if photo is None:
         abort(404)
     item_url = url_for("items.show_item", item_id=photo["item_id"])
     if request.method == "POST":
-        _, file = removal.delete_photo(get_db(), g.user["id"], photo_id)
+        # Commit the database delete first, then remove the file.
+        _, file = removal.delete_photo(get_db(), request_state.user["id"], photo_id)
         if file is not None:
             removal.remove_photo_file(current_app.config["UPLOAD_DIR"], *file)
         flash("Photo deleted.", "success")
@@ -335,9 +362,9 @@ def delete_photo(photo_id: int):
     )
 
 
-@bp.route("/photos/<int:photo_id>/thumb")
+@blueprint.route("/photos/<int:photo_id>/thumb")
 def show_photo_thumbnail(photo_id: int):
-    """A small version of a photo. If one cannot be made, the full size photo is sent instead."""
+    """GET /photos/<id>/thumb: send a small photo, or the full size one if that fails."""
     row = get_db().execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
     if row is None:
         abort(404)
@@ -350,14 +377,14 @@ def show_photo_thumbnail(photo_id: int):
         return redirect(url_for("items.show_photo", photo_id=photo_id))
     response = send_file(path, mimetype="image/jpeg")
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
-    # The browser may keep it, but must ask whether it has changed each time, which costs a
-    # few bytes. A thumbnail is named by the photo's hash, so a different photo is a new file.
+    # The browser keeps it but rechecks each time. A changed photo has a new hash, so a new file.
     response.headers["Cache-Control"] = "private, no-cache"
     return response
 
 
-@bp.route("/items/<int:item_id>/parts", methods=("POST",))
+@blueprint.route("/items/<int:item_id>/parts", methods=("POST",))
 def add_part(item_id: int):
+    """POST /items/<id>/parts: use stock on an item, then show the item."""
     _get_item_or_404(item_id)
     try:
         try:
@@ -365,7 +392,7 @@ def add_part(item_id: int):
         except ValueError:
             raise ValueError("Choose a component.") from None
         quantity = stock.parse_quantity(request.form.get("quantity", ""), minimum=1)
-        stock.use_part(get_db(), g.user["id"], item_id, component_id, quantity)
+        stock.use_part(get_db(), request_state.user["id"], item_id, component_id, quantity)
     except ValueError as error:
         flash(str(error), "error")
     else:
@@ -373,11 +400,14 @@ def add_part(item_id: int):
     return redirect(url_for("items.show_item", item_id=item_id))
 
 
-@bp.route("/items/<int:item_id>/parts/<int:line_id>/remove", methods=("POST",))
+@blueprint.route("/items/<int:item_id>/parts/<int:line_id>/remove", methods=("POST",))
 def remove_part(item_id: int, line_id: int):
+    """POST /items/<id>/parts/<line>/remove: return a part to stock, then show the item.
+    line_id is the row in the parts used list, not the component.
+    """
     _get_item_or_404(item_id)
     try:
-        stock.remove_part_line(get_db(), g.user["id"], item_id, line_id)
+        stock.remove_part_line(get_db(), request_state.user["id"], item_id, line_id)
     except ValueError as error:
         flash(str(error), "error")
     else:

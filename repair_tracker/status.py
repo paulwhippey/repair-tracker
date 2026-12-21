@@ -1,4 +1,4 @@
-"""The life of an item, and which moves between statuses are allowed."""
+"""Item statuses and which moves between them are allowed."""
 
 STATUSES = (
     "acquired",
@@ -20,7 +20,7 @@ LABELS = {
     "scrapped": "Scrapped",
 }
 
-# Each status maps to the statuses it may move to. Sold and scrapped are the end.
+# Each status maps to the statuses it may move to. Sold and scrapped are final.
 TRANSITIONS = {
     "acquired": {"diagnosing"},
     "diagnosing": {"waiting_for_parts", "repaired", "scrapped"},
@@ -33,9 +33,10 @@ TRANSITIONS = {
 
 
 def can_move(current: str, new: str) -> bool:
+    """Return True if an item may move from status `current` to `new`."""
     return new in TRANSITIONS.get(current, set())
 
 
 def allowed_next(current: str) -> list[str]:
-    """The statuses an item can move to, in the usual order."""
-    return [s for s in STATUSES if can_move(current, s)]
+    """Return the statuses an item can move to from `current`, in the usual order."""
+    return [status for status in STATUSES if can_move(current, status)]

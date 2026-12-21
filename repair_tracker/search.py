@@ -1,10 +1,8 @@
 """Search across items, their repair logs, components and documents.
 
 The search tables are SQLite FTS5 tables kept up to date by triggers (see migration 0007).
-What a person types is never passed to the search engine as it is, because its query
-language has special words and symbols that would cause errors. It is cut into plain words,
-and each word is quoted and matched as the start of a word, so "2026" finds 202612010001
-and "sn-123" finds the serial number SN-12345.
+Typed text is cut into plain words, each quoted and matched as a word start, so it
+cannot break the search syntax. "2026" finds 202612010001 and "sn-123" finds SN-12345.
 """
 
 import re
@@ -14,34 +12,34 @@ from markupsafe import Markup, escape
 
 from . import items, stock
 
+# R-123 (item) or C-123 (component).
 _CODE = re.compile(r"^([RC])-(\d{1,9})$", re.IGNORECASE)
+# A 12 digit Item ID.
 _ITEM_REF = re.compile(r"^\d{12}$")
+# Returned by find_by_code for a code that matches nothing.
 UNKNOWN_CODE = "unknown"
+# Longest search text, most words searched, and most results per kind.
 MAX_QUERY_LENGTH = 100
 MAX_TERMS = 8
 LIMIT = 50
 
-# Markers placed around matched words inside a snippet. They are control characters that
-# cannot appear in what people type, so the text can be made safe before they are swapped
-# for <mark> tags.
+# Markers around matched words in a snippet. Typed text cannot contain them, so the text
+# can be escaped before they become <mark> tags.
 _START, _END = "\x02", "\x03"
 
-# In the queries below, bm25() ranks the best matches first. Its numbers say how much a match
-# in each column counts for, in the order the columns were created. A match in the Item ID or
-# serial number counts for more than one in the notes.
+# In the queries below, bm25() ranks best matches first. Its numbers weight each column, in
+# creation order. An Item ID or serial number match counts for more than a note match.
 
 
 def find_by_code(db: sqlite3.Connection, text: str):
-    """What a typed or scanned code stands for.
-
-    Returns ("item", id) or ("component", id) for a code that exists, UNKNOWN_CODE for something
-    that is shaped like a code but matches nothing, and None for anything else, which is a
-    normal search. The codes are a 12 digit Item ID, R- and digits, and C- and digits. The USB
-    scanner types a code and presses Enter, so this is what runs when a label is scanned.
+    """Work out what a typed or scanned code stands for.
+    Returns ("item", id) or ("component", id) if it exists, UNKNOWN_CODE if it looks like a
+    code but matches nothing, or None for a normal search.
     """
     text = text.strip()
     match = _CODE.match(text)
     if match:
+        # Group 1 is R or C, group 2 the record number.
         number = int(match.group(2))
         if match.group(1).upper() == "R":
             return ("item", number) if items.get_item(db, number) else UNKNOWN_CODE
@@ -53,9 +51,8 @@ def find_by_code(db: sqlite3.Connection, text: str):
 
 
 def build_match(text: str) -> str | None:
-    """Turn what was typed into a safe search expression, or None if there is nothing to search."""
-    # Letters and digits only. Everything else, including quotes and the words AND and OR
-    # when used as operators, is treated as a gap between words.
+    """Turn typed text into a safe search expression, or None if nothing is searchable."""
+    # Letters and digits only. Anything else, such as quotes, counts as a gap.
     words = re.findall(r"[^\W_]+", text[:MAX_QUERY_LENGTH])[:MAX_TERMS]
     if not words:
         return None
@@ -63,11 +60,10 @@ def build_match(text: str) -> str | None:
 
 
 def highlight(snippet: str) -> Markup:
-    """Make a snippet safe to show, with the matched words wrapped in <mark>.
-
-    The text between the markers is escaped piece by piece, and only the fixed <mark> and
-    </mark> tags are added as markup, so nothing a person typed can become a tag.
+    """Make a snippet safe to show, with matched words in <mark>.
+    Only the fixed <mark> tags are markup. All other text is escaped.
     """
+    # The split keeps the markers, so they alternate with the text.
     result = Markup("")
     for piece in re.split(f"([{_START}{_END}])", snippet):
         if piece == _START:
@@ -80,6 +76,7 @@ def highlight(snippet: str) -> Markup:
 
 
 def search_items(db: sqlite3.Connection, match: str):
+    """Find items, best match first, with a snippet. match is from build_match."""
     return db.execute(
         "SELECT items.*, snippet(items_fts, -1, char(2), char(3), '…', 12) AS snippet"
         " FROM items_fts JOIN items ON items.id = items_fts.rowid"
@@ -90,6 +87,7 @@ def search_items(db: sqlite3.Connection, match: str):
 
 
 def search_components(db: sqlite3.Connection, match: str):
+    """Find components, best match first, with a snippet of the matching text."""
     return db.execute(
         "SELECT components.*, snippet(components_fts, -1, char(2), char(3), '…', 12) AS snippet"
         " FROM components_fts JOIN components ON components.id = components_fts.rowid"
@@ -100,6 +98,7 @@ def search_components(db: sqlite3.Connection, match: str):
 
 
 def search_documents(db: sqlite3.Connection, match: str):
+    """Find documents, best match first, with a snippet of the matching text."""
     return db.execute(
         "SELECT documents.*, snippet(documents_fts, -1, char(2), char(3), '…', 12) AS snippet"
         " FROM documents_fts JOIN documents ON documents.id = documents_fts.rowid"
@@ -110,6 +109,11 @@ def search_documents(db: sqlite3.Connection, match: str):
 
 
 def search_all(db: sqlite3.Connection, text: str) -> dict:
+    """Search items, components and documents for what was typed.
+
+    Returns a dict: "match" (None if nothing was searchable), and row lists under "items",
+    "components" and "documents".
+    """
     match = build_match(text)
     if match is None:
         return {"match": None, "items": [], "components": [], "documents": []}
@@ -122,15 +126,15 @@ def search_all(db: sqlite3.Connection, text: str) -> dict:
 
 
 def rebuild_index(db: sqlite3.Connection) -> None:
-    """Throw away the search tables' contents and fill them again from the real tables.
-
-    Use this if the search ever seems out of step, for example after restoring a database
-    that was edited by hand.
+    """Empty the search tables and refill them from the real tables.
+    Use it if search is out of step, for example after editing a database by hand.
     """
+    # One transaction, so a failure keeps the old contents.
     with db:
         db.execute("DELETE FROM items_fts")
         db.execute("DELETE FROM components_fts")
         db.execute("DELETE FROM documents_fts")
+        # notes holds all of an item's notes joined together.
         db.execute(
             "INSERT INTO items_fts"
             " (rowid, item_ref, make, model, serial_number, fault, seal_details, notes)"
@@ -145,5 +149,5 @@ def rebuild_index(db: sqlite3.Connection) -> None:
         )
         db.execute(
             "INSERT INTO documents_fts (rowid, title, tags)"
-            " SELECT id, title, replace(tags, ',', ' ') FROM documents"
+            " SELECT id, title, replace(tags, ',', ' ') FROM documents"  # tags as words
         )

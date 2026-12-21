@@ -1,8 +1,5 @@
-"""What the Config page says about the app: its licence, its copyright and what it runs on.
-
-The licence text is a copy of the LICENSE file at the top of the project, kept inside the
-package because the installer copies only the package to the host. A test checks the two are
-the same.
+"""Licence, copyright and software versions shown on the Config page.
+The licence is a copy of the top-level LICENSE, as the installer copies only the package.
 """
 
 import platform
@@ -13,7 +10,7 @@ from pathlib import Path
 
 LICENCE_FILE = Path(__file__).with_name("LICENSE.txt")
 
-# What the app is built with, and under which licence each is released. Each keeps its own.
+# What the app is built with: (name, licence, what it is for).
 BUILT_WITH = (
     ("Flask", "BSD 3-Clause", "The web framework"),
     ("Jinja and Werkzeug", "BSD 3-Clause", "Page templates, and the toolkit under Flask"),
@@ -24,6 +21,7 @@ BUILT_WITH = (
 
 
 def licence_text() -> str:
+    """Return the licence text, or "" if the copy is unreadable."""
     try:
         return LICENCE_FILE.read_text(encoding="utf-8").strip()
     except OSError:
@@ -31,17 +29,18 @@ def licence_text() -> str:
 
 
 def licence_name(text: str) -> str:
-    """The first line of the licence, such as 'MIT License'."""
+    """Return the licence title (its first line), e.g. 'MIT License'."""
     return text.splitlines()[0].strip() if text.strip() else "Not available"
 
 
 def copyright_line(text: str) -> str | None:
-    """The 'Copyright (c) 2026 Name' line of the licence."""
+    """Return the "Copyright (c) 2026 Name" line, or None."""
     match = re.search(r"^Copyright\b.*$", text, re.MULTILINE)
     return match.group(0).strip() if match else None
 
 
 def _version(package: str) -> str:
+    """Return a package's installed version, or "Not available"."""
     try:
         return metadata.version(package)
     except metadata.PackageNotFoundError:
@@ -49,7 +48,7 @@ def _version(package: str) -> str:
 
 
 def software_facts(db: sqlite3.Connection) -> list[tuple[str, str]]:
-    """What this copy is running on, as (label, value) pairs."""
+    """Return the software this copy runs on, as (label, value) pairs."""
     try:
         from PIL import __version__ as pillow
     except ImportError:  # not reached while Pillow is a requirement

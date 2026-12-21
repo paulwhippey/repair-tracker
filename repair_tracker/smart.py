@@ -1,16 +1,6 @@
-"""What the disks' own health reports (SMART) mean.
+"""Reads the disk health file (SMART) and decides if each disk is OK, a warning or a problem.
 
-A small program run as root (deploy/smart-check.py) asks each disk and writes the answers to
-smart-status.json in the data folder. This reads that file. The file holds whatever the disks
-said, so none of it is trusted: a value that is missing or the wrong kind is skipped, never an
-error, and nothing from it is used except as text to show or a number to compare.
-
-The rules are deliberately few and plain:
-- The disk saying it is failing is a problem.
-- Any sector it has had to replace, could not read or is waiting to deal with is a warning,
-  because a disk that starts doing that tends to do more.
-- An NVMe disk that reports a critical warning is a problem, and one that has used nearly all
-  of its rated life, is nearly out of spare cells or has had media errors is a warning.
+The file is written by deploy/smart-check.py, which runs as root. Its contents are not trusted.
 """
 
 import json
@@ -18,12 +8,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 FILE_NAME = "smart-status.json"
-# A check older than this is itself worth a mention. The host is often off, and the check runs
-# after each start, so a month without one means it has stopped running.
+# Warn if the last check is older than this many days.
 STALE_DAYS = 30
+# Warn when an NVMe disk has used this much of its rated life.
 WEAR_WARN_PERCENT = 90
 
-# ATA attribute numbers: reallocated, waiting to be reallocated, could not be corrected.
+# SATA attributes that mean bad sectors. Any count above zero is a warning.
 _ATA_WATCHED = {
     5: "reallocated sector",
     197: "sector waiting to be reallocated",
@@ -32,20 +22,22 @@ _ATA_WATCHED = {
 
 
 def _int(value) -> int | None:
-    """A whole number, or None. A bool is not a number here."""
+    """Return the value if it is a whole number, otherwise None."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _text(value, limit: int = 80) -> str:
+    """Return the value as trimmed text, cut to `limit` characters, or "" if it is not text."""
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
 def _plural(count: int, word: str) -> str:
+    """Return a count with its noun, e.g. "1 media error" or "2 media errors"."""
     return f"{count:,} {word}{'' if count == 1 else 's'}"
 
 
 def load(path: Path) -> dict | None:
-    """The file's contents, or None if it is not there or is not what is expected."""
+    """Read the health file. Return its contents, or None if missing or unreadable."""
     try:
         data = json.loads(Path(path).read_text())
     except (OSError, ValueError):
@@ -54,6 +46,7 @@ def load(path: Path) -> dict | None:
 
 
 def checked_at(data: dict) -> datetime | None:
+    """Return when the check ran (UTC), or None if the time is missing or invalid."""
     try:
         return datetime.strptime(data["checked"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     except (KeyError, TypeError, ValueError):
@@ -61,8 +54,11 @@ def checked_at(data: dict) -> datetime | None:
 
 
 def judge(disk) -> tuple[str, str, str, str]:
-    """Look at one disk's answer. Returns (name, level, value, detail), with level one of
-    "ok", "warn" or "error"."""
+    """Decide how healthy one disk is, from its entry in the health file.
+
+    Returns (name, level, summary, detail). Level is "ok", "warn" or "error".
+    Example: ("Samsung SSD 870 (/dev/sda)", "warn", "Check: 3 reallocated sectors", "")
+    """
     disk = disk if isinstance(disk, dict) else {}
     device = disk.get("device") if isinstance(disk.get("device"), dict) else {}
     model = _text(disk.get("model_name")) or _text(disk.get("model_family"))
@@ -70,16 +66,19 @@ def judge(disk) -> tuple[str, str, str, str]:
     name = f"{model} ({path})" if model and path else model or path or "A disk"
 
     if _text(disk.get("error")):
+        # The disk did not answer. Not a disk fault, so not a warning.
         return name, "ok", "No answer", _text(disk["error"], 120)
 
     problems: list[str] = []
     level = "ok"
 
+    # Every disk type: the disk's own pass/fail verdict.
     status = disk.get("smart_status") if isinstance(disk.get("smart_status"), dict) else {}
     if status.get("passed") is False:
         level = "error"
         problems.append("the disk says it is failing")
 
+    # SATA disks: count bad sectors.
     ata = disk.get("ata_smart_attributes")
     table = ata.get("table") if isinstance(ata, dict) else None
     for row in table if isinstance(table, list) else []:
@@ -93,6 +92,7 @@ def judge(disk) -> tuple[str, str, str, str]:
                 level = "warn"
             problems.append(_plural(count, _ATA_WATCHED[attribute]))
 
+    # NVMe disks: critical warning, wear, spare cells and media errors.
     nvme = disk.get("nvme_smart_health_information_log")
     if isinstance(nvme, dict):
         if _int(nvme.get("critical_warning")):

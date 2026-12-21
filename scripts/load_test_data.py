@@ -11,13 +11,10 @@ Then run the app against that folder:
 
 Sign in as alice or bob, with the password printed at the end.
 
-The data is made through the app's own code, so every rule is applied and the figures agree
-with each other. Afterwards the dates are moved back in time, so that the Reports page has
-about 18 months of history and the status history and repair dates look real. The same
---seed gives the same data.
-
-This is for a development machine only. It refuses to touch a folder under /var, /opt or /etc,
-and it will not add to a database that already has items, unless --reset is given.
+Data is made through the app's own code, then dated back about 18 months. The same --seed
+gives the same data.
+Development only. It refuses folders under /var, /opt or /etc, and a database that already
+has items unless --reset is given.
 """
 
 import argparse
@@ -46,6 +43,7 @@ from repair_tracker import (  # noqa: E402
 SEAL = "Warranty seal over the left rear screw"
 PASSWORD = "test-password-123"
 USERNAMES = ("alice", "bob")
+# Real installations live here, so the script will not run in them.
 FORBIDDEN_PARENTS = ("/var", "/opt", "/etc", "/usr", "/System", "/Library")
 
 # make, model, fault, typical purchase price in pounds
@@ -124,32 +122,36 @@ NOTES = [
 
 
 def stamp(day: date, hour: int = 10) -> str:
-    """A stored time. Mid-morning UTC is the same day in the UK all year."""
+    """Return a stored time for that day. Mid-morning UTC is the same UK day all year."""
     return f"{day.isoformat()}T{hour:02d}:30:00Z"
 
 
 def last_id(conn, table: str, where: str, args: tuple) -> int:
+    """Return the highest id in the table among rows matching where (the row just added).
+    The table and where text come from this script, never from a person.
+    """
     return conn.execute(f"SELECT MAX(id) FROM {table} WHERE {where}", args).fetchone()[0]  # noqa: S608
 
 
 def set_time(conn, table: str, row_id: int, when: str) -> None:
+    """Set a row's created_at to when, so the data looks as if it was entered earlier."""
     conn.execute(f"UPDATE {table} SET created_at = ? WHERE id = ?", (when, row_id))  # noqa: S608
-    # Commit at once. The app's own functions start their own transaction and cannot start one
-    # inside another.
+    # Commit now: the app's functions start their own transaction.
     conn.commit()
 
 
 def make_pdf(title: str, pages: int = 3) -> bytes:
-    """A small, valid PDF with a few pages of plain text."""
+    """Make a small valid PDF with a few pages of plain text."""
     objects: list[bytes] = []
 
+    # Add one PDF object and return its number (from 1).
     def add(body: str) -> int:
         objects.append(body.encode("latin-1"))
         return len(objects)
 
     font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     page_ids = []
-    placeholder = len(objects) + 1 + 2 * pages  # where the Pages object will be
+    placeholder = len(objects) + 1 + 2 * pages  # number the Pages object will get
     for number in range(1, pages + 1):
         text = f"BT /F1 18 Tf 72 720 Td ({title} - page {number}) Tj ET"
         content = add(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
@@ -159,7 +161,7 @@ def make_pdf(title: str, pages: int = 3) -> bytes:
                 f"/Contents {content} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>"
             )
         )
-    kids = " ".join(f"{i} 0 R" for i in page_ids)
+    kids = " ".join(f"{page_id} 0 R" for page_id in page_ids)
     pages_id = add(f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>")
     assert pages_id == placeholder
     catalog = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
@@ -181,6 +183,7 @@ def make_pdf(title: str, pages: int = 3) -> bytes:
 
 
 def make_photo(label: str, colour: tuple[int, int, int]) -> bytes:
+    """Make a plain coloured 640 by 480 PNG with the label written on it in white."""
     picture = Image.new("RGB", (640, 480), colour)
     ImageDraw.Draw(picture).text((24, 24), label, fill=(255, 255, 255))
     out = io.BytesIO()
@@ -189,7 +192,7 @@ def make_photo(label: str, colour: tuple[int, int, int]) -> bytes:
 
 
 def plan_timeline(rng: random.Random, acquired: date, today: date) -> list[tuple[str, date]]:
-    """The statuses an item went through and when. Stops at today, so nothing is in the future."""
+    """Plan the statuses an item went through and when, as (status, date) pairs, up to today."""
     kind = rng.choices(
         ["sold", "scrapped", "listed", "repaired", "waiting", "diagnosing", "acquired"],
         weights=[55, 6, 10, 6, 6, 9, 8],
@@ -197,37 +200,41 @@ def plan_timeline(rng: random.Random, acquired: date, today: date) -> list[tuple
     day = acquired
     steps: list[tuple[str, date]] = [("acquired", day)]
 
-    def go(new: str, low: int, high: int) -> None:
+    # Move on low to high days and record the new status.
+    def advance_to(new: str, low: int, high: int) -> None:
         nonlocal day
         day = day + timedelta(days=rng.randint(low, high))
         steps.append((new, day))
 
     if kind == "acquired":
         return steps
-    go("diagnosing", 0, 4)
+    advance_to("diagnosing", 0, 4)
     if kind == "diagnosing":
         pass
     elif kind == "scrapped":
-        go("scrapped", 2, 14)
+        advance_to("scrapped", 2, 14)
     else:
         if kind == "waiting" or rng.random() < 0.3:
-            go("waiting_for_parts", 1, 5)
+            advance_to("waiting_for_parts", 1, 5)
             if kind != "waiting":
-                go("diagnosing", 5, 21)
+                advance_to("diagnosing", 5, 21)
         if kind != "waiting":
-            go("repaired", 3, 25)
+            advance_to("repaired", 3, 25)
             if kind in ("listed", "sold"):
-                go("listed", 1, 6)
+                advance_to("listed", 1, 6)
             if kind == "sold":
-                go("sold", 3, 60)
+                advance_to("sold", 3, 60)
     return [step for step in steps if step[1] <= today]
 
 
 def check_target(instance: Path, reset: bool) -> None:
+    """Exit if the folder is in a forbidden place. With reset, delete its database and uploads."""
     resolved = instance.resolve()
-    # On a Mac /var is a link to /private/var, so check the path as typed as well.
+    # On a Mac /var links to /private/var, so check the typed path too.
     typed = str(instance.absolute())
-    if any(p.startswith(prefix) for p in (str(resolved), typed) for prefix in FORBIDDEN_PARENTS):
+    if any(
+        path.startswith(prefix) for path in (str(resolved), typed) for prefix in FORBIDDEN_PARENTS
+    ):
         sys.exit(f"Refusing to use {resolved}. This script is for a development machine.")
     if reset:
         for name in ("repair_tracker.db", "repair_tracker.db-wal", "repair_tracker.db-shm"):
@@ -236,6 +243,7 @@ def check_target(instance: Path, reset: bool) -> None:
 
 
 def main() -> None:
+    """Read the command line, make the data, then check it is consistent."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--instance", default="instance-demo", help="folder for the data")
     parser.add_argument(
@@ -255,7 +263,7 @@ def main() -> None:
         sys.exit(f"{instance} already has items. Run again with --reset to start over.")
     upload_dir = app.config["UPLOAD_DIR"]
 
-    # Users
+    # Users.
     ids = []
     for name in USERNAMES:
         if conn.execute("SELECT 1 FROM users WHERE username = ?", (name,)).fetchone():
@@ -265,10 +273,11 @@ def main() -> None:
         else:
             ids.append(users.create_user(conn, name, PASSWORD))
 
+    # Pick a random user, to spread the work between them.
     def someone() -> int:
         return rng.choice(ids)
 
-    # Stock. Opening stock and restocks are dated across the period.
+    # Stock: opening stock and restocks, dated across the period.
     start = today - timedelta(days=545)
     component_ids: dict[str, int] = {}
     for part, description, package, location, cost, minimum, opening in PARTS:
@@ -301,7 +310,7 @@ def main() -> None:
     conn.commit()
     usable = [name for name in component_ids if name not in NEVER_USED]
 
-    # Items
+    # Items.
     chosen = ITEMS[: max(1, min(args.items, len(ITEMS)))]
     acquired_days = sorted(rng.sample(range(0, 520), len(chosen)), reverse=True)
     item_rows: list[tuple[int, str, str]] = []
@@ -358,6 +367,7 @@ def main() -> None:
                     )
             sale = sold_on = None
             if new == "sold":
+                # Price in pence: a multiple of 500 (5 pounds), 1.3 to 2.4 times the cost.
                 parts_cost = stock.parts_cost(conn, item_id)
                 sale = round((purchase + parts_cost) * rng.uniform(1.3, 2.4) / 500) * 500
                 sold_on = when.isoformat()
@@ -398,7 +408,7 @@ def main() -> None:
         conn.commit()
         item_rows.append((item_id, make, current))
 
-    # Make some parts run low, as they would after real use.
+    # Make some parts run low.
     for part, wanted in RUN_LOW.items():
         component = stock.get_component(conn, component_ids[part])
         if component["quantity"] > wanted:
@@ -409,7 +419,7 @@ def main() -> None:
             set_time(conn, "stock_movements", movement, stamp(today - timedelta(days=3)))
     conn.commit()
 
-    # Documents, linked to items and a part
+    # Documents, linked to items and a part.
     library = [
         ("Marantz 2270 service manual", "marantz, service-manual", "Marantz"),
         ("Technics SL-1200 service manual", "technics, service-manual", "Technics"),
@@ -434,6 +444,7 @@ def main() -> None:
             )
     conn.commit()
 
+    # Imported late, after the path is set. Rebuild search because items were added directly.
     from repair_tracker import search  # noqa: PLC0415
 
     search.rebuild_index(conn)
@@ -445,13 +456,16 @@ def main() -> None:
     if problems:
         sys.exit("The data was made, but these checks failed:\n" + "\n".join(problems))
 
-    counts = {s: sum(1 for _, _, st in item_rows if st == s) for s in status.STATUSES}
+    counts = {
+        name: sum(1 for _, _, final in item_rows if final == name) for name in status.STATUSES
+    }
     print(
         f"Made {len(item_rows)} items, {len(PARTS)} parts and {len(library)} documents "
         f"in {instance}."
     )
     print(
-        "Items by status: " + ", ".join(f"{status.LABELS[s]} {n}" for s, n in counts.items() if n)
+        "Items by status: "
+        + ", ".join(f"{status.LABELS[name]} {count}" for name, count in counts.items() if count)
     )
     print(f"Users: {', '.join(USERNAMES)}   Password: {PASSWORD}")
     print(f"Run it with:  REPAIR_TRACKER_INSTANCE={instance} flask --app repair_tracker run")

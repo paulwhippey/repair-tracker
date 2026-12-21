@@ -1,10 +1,8 @@
 """Component stock: what is held, every change to it, and the parts used on repairs.
 
-Rules that matter:
-- The quantity held equals the sum of the stock movements. Every change writes a movement.
-- Stock never goes below zero.
-- The cost of a part is copied onto the repair when it is used, so later price changes
-  cannot alter the profit already worked out for that repair.
+
+Quantity held always equals the sum of the movements, and never goes below zero.
+A part's cost is copied onto the repair when used, so later price changes leave profit alone.
 """
 
 import re
@@ -24,16 +22,19 @@ REASON_LABELS = {
     "adjustment": "Stock check",
 }
 
-# Parts can only be changed while a repair is still going on. Once an item is sold, its
-# profit is final.
+# Statuses where parts can still be changed. After a sale or scrap, profit is final.
 PARTS_EDITABLE = {"acquired", "diagnosing", "waiting_for_parts", "repaired", "listed"}
 
 
 def component_code(component_id: int) -> str:
+    """Return the short code for a component, such as C-0007, from its database id."""
     return f"C-{component_id:04d}"
 
 
 def parse_quantity(text: str, label: str = "quantity", minimum: int = 0) -> int:
+    """Turn typed text into a whole number of parts. Raises ValueError if not valid.
+    label is used in error messages.
+    """
     cleaned = text.strip()
     if not re.fullmatch(r"\d{1,7}", cleaned):
         raise ValueError(f"Enter a whole number for the {label}.")
@@ -46,7 +47,7 @@ def parse_quantity(text: str, label: str = "quantity", minimum: int = 0) -> int:
 
 
 def weighted_average(old_qty: int, old_avg: int, add_qty: int, add_cost: int) -> int:
-    """The average cost per part after adding stock, in whole pence, rounded half up.
+    """Return the average cost per part after adding stock, in pence, rounded half up.
 
     Holding 10 parts at 20p and adding 10 at 40p gives 20 parts averaging 30p.
     """
@@ -58,6 +59,7 @@ def weighted_average(old_qty: int, old_avg: int, add_qty: int, add_cost: int) ->
 
 
 def _text(form, field: str, label: str, maximum: int, errors: dict, required: bool = False):
+    """Read one trimmed text field, adding to errors if missing or too long. label: "a location"."""
     value = form.get(field, "").strip()
     if required and not value:
         errors[field] = f"Enter {label}."
@@ -67,6 +69,11 @@ def _text(form, field: str, label: str, maximum: int, errors: dict, required: bo
 
 
 def validate_component_form(form, creating: bool) -> tuple[dict, dict]:
+    """Check the component form. Returns (clean values, errors by field name).
+
+    Opening quantity and unit cost are read only when creating. Later changes use
+    receive, adjust and use_part.
+    """
     errors: dict[str, str] = {}
     values: dict = {
         "part_number": _text(form, "part_number", "a part number", 60, errors, required=True),
@@ -93,6 +100,9 @@ def validate_component_form(form, creating: bool) -> tuple[dict, dict]:
 
 
 def _movement(db, component_id, user_id, change, reason, item_id=None, unit_cost=None, note=""):
+    """Write one stock movement. change is positive for stock in, negative for stock out.
+    unit_cost is in pence. Callers must update the quantity held themselves.
+    """
     db.execute(
         "INSERT INTO stock_movements"
         " (component_id, user_id, item_id, change, reason, unit_cost_pence, note)"
@@ -102,10 +112,12 @@ def _movement(db, component_id, user_id, change, reason, item_id=None, unit_cost
 
 
 def get_component(db: sqlite3.Connection, component_id: int):
+    """Return one component, or None if there is no such component."""
     return db.execute("SELECT * FROM components WHERE id = ?", (component_id,)).fetchone()
 
 
 def list_components(db: sqlite3.Connection, low_only: bool = False):
+    """Return all components by part number, or only those at or below reorder level."""
     if low_only:
         return db.execute(
             "SELECT * FROM components WHERE min_quantity > 0 AND quantity <= min_quantity"
@@ -115,12 +127,17 @@ def list_components(db: sqlite3.Connection, low_only: bool = False):
 
 
 def low_stock_count(db: sqlite3.Connection) -> int:
+    """Count components at or below their reorder level. A level of 0 means no alert."""
     return db.execute(
         "SELECT COUNT(*) FROM components WHERE min_quantity > 0 AND quantity <= min_quantity"
     ).fetchone()[0]
 
 
 def create_component(db: sqlite3.Connection, user_id: int, values: dict) -> int:
+    """Add a component and return its id. Raises ValueError if the part number is taken.
+
+    Any opening quantity is logged as an "opening" movement.
+    """
     quantity = values["quantity"]
     with write_transaction(db):
         try:
@@ -151,6 +168,9 @@ def create_component(db: sqlite3.Connection, user_id: int, values: dict) -> int:
 
 
 def update_component(db: sqlite3.Connection, user_id: int, component_id: int, values: dict) -> None:
+    """Save an edit to a component's details, not its quantity.
+    Raises ValueError if the new part number is taken.
+    """
     with write_transaction(db):
         try:
             db.execute(
@@ -179,7 +199,11 @@ def receive(
     unit_cost_pence: int,
     note: str = "",
 ) -> None:
-    """Add bought or salvaged parts to stock and update the average cost."""
+    """Add bought or salvaged parts to stock and update the average cost.
+
+    unit_cost_pence is per part. Raises ValueError, changing nothing, if the quantity or note
+    is invalid or stock would exceed the maximum.
+    """
     note = note.strip()
     if len(note) > 200:
         raise ValueError("The note must be 200 characters or fewer.")
@@ -210,7 +234,9 @@ def receive(
 def adjust(
     db: sqlite3.Connection, user_id: int, component_id: int, counted: int, reason: str
 ) -> None:
-    """Correct the stock to a counted figure. A reason is required, because it changes the books."""
+    """Correct the stock to a counted figure. A reason is required.
+    counted is the number of parts on the shelf.
+    """
     reason = reason.strip()
     if not reason:
         raise ValueError("Give a reason for the stock check.")
@@ -237,7 +263,11 @@ def adjust(
 def use_part(
     db: sqlite3.Connection, user_id: int, item_id: int, component_id: int, quantity: int
 ) -> None:
-    """Use parts on a repair. Takes them from stock, records their cost and logs it."""
+    """Use parts on a repair. Takes them from stock, records their cost and logs it.
+
+    The cost is copied from the current average cost. Raises ValueError, changing nothing,
+    if stock is short or parts are locked.
+    """
     if quantity < 1:
         raise ValueError("Use at least one part.")
     with write_transaction(db):
@@ -249,8 +279,7 @@ def use_part(
         component = get_component(db, component_id)
         if component is None:
             raise ValueError("That component does not exist.")
-        # One statement that checks and takes the stock together. If there is not enough,
-        # no row matches and nothing changes.
+        # One statement checks and takes the stock. If short, no row matches.
         cursor = db.execute(
             "UPDATE components SET quantity = quantity - ?,"
             " updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
@@ -262,6 +291,7 @@ def use_part(
                 f"Not enough stock. Only {component['quantity']} of "
                 f"{component['part_number']} left."
             )
+        # qty is the column for parts used. cost is a copy, in pence.
         db.execute(
             "INSERT INTO parts_used (item_id, component_id, user_id, qty, unit_cost_pence)"
             " VALUES (?, ?, ?, ?, ?)",
@@ -286,7 +316,7 @@ def use_part(
 
 
 def remove_part_line(db: sqlite3.Connection, user_id: int, item_id: int, line_id: int) -> None:
-    """Take a part back off a repair, for a mistake. The parts go back into stock."""
+    """Take a part back off a repair (a mistake fix). The parts go back into stock."""
     with write_transaction(db):
         line = db.execute(
             "SELECT parts_used.*, components.part_number FROM parts_used"
@@ -297,6 +327,7 @@ def remove_part_line(db: sqlite3.Connection, user_id: int, item_id: int, line_id
         if line is None:
             raise ValueError("That part is not on this item.")
         item = items.get_item(db, item_id)
+        # Profit is final once sold or scrapped, so parts are locked.
         if item["status"] not in PARTS_EDITABLE:
             raise ValueError("Parts cannot be changed on a sold or scrapped item.")
         db.execute("DELETE FROM parts_used WHERE id = ?", (line_id,))
@@ -322,6 +353,7 @@ def remove_part_line(db: sqlite3.Connection, user_id: int, item_id: int, line_id
 
 
 def list_movements(db: sqlite3.Connection, component_id: int):
+    """Return a component's stock movements, newest first, with who made each."""
     return db.execute(
         "SELECT stock_movements.*, users.username FROM stock_movements"
         " JOIN users ON users.id = stock_movements.user_id"
@@ -331,6 +363,7 @@ def list_movements(db: sqlite3.Connection, component_id: int):
 
 
 def list_parts_used(db: sqlite3.Connection, item_id: int):
+    """Return the parts used on an item, oldest first, with part details and who added each."""
     return db.execute(
         "SELECT parts_used.*, components.part_number, components.description,"
         " users.username FROM parts_used"
@@ -342,6 +375,7 @@ def list_parts_used(db: sqlite3.Connection, item_id: int):
 
 
 def parts_cost(db: sqlite3.Connection, item_id: int) -> int:
+    """Return the cost in pence of an item's parts, using the cost recorded when used."""
     return db.execute(
         "SELECT COALESCE(SUM(qty * unit_cost_pence), 0) FROM parts_used WHERE item_id = ?",
         (item_id,),
@@ -349,7 +383,9 @@ def parts_cost(db: sqlite3.Connection, item_id: int) -> int:
 
 
 def check_consistency(db: sqlite3.Connection) -> list[str]:
-    """Look for books that do not add up. An empty list means everything agrees."""
+    """Return stock figures that do not add up. An empty list means all agree.
+    Checks quantity against movements, and an item's movements against its parts.
+    """
     problems = []
     for row in db.execute(
         "SELECT c.id, c.part_number, c.quantity, COALESCE(SUM(m.change), 0) AS total"

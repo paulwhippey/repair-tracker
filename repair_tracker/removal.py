@@ -1,17 +1,5 @@
-"""Deleting a photo, a document from the library, or a part, from the web app.
-
-An item can be deleted only from the command line (see deletion.py), and these three are what
-the web app allows, each after a page that says what will go. The repair log is never edited
-or deleted, so what is removed here is the picture, the library entry or the part, and the
-repair log keeps a line saying what happened where there is one.
-
-- A photo goes, and its file too unless another photo is the same file.
-- A document goes with its links. The repair log entries that linked to it stay, with the link
-  taken off, and every item it was linked to gets a line saying it was deleted. The PDF file goes.
-- A part goes with its stock history and its document links, but only if it was never used on
-  a repair, because the history of what was used must stay. A part that was used can have its
-  stock counted down to nothing instead.
-
+"""Deleting a photo, a document or a part from the web app. Items go only via deletion.py.
+The repair log is never deleted. A part used on a repair cannot be deleted.
 Backups made before a deletion still hold what was deleted.
 """
 
@@ -25,6 +13,7 @@ from .db import write_transaction
 
 
 def get_photo(db: sqlite3.Connection, photo_id: int):
+    """Return one photo with its item's Item ID, or None if there is no such photo."""
     return db.execute(
         "SELECT photos.*, items.item_ref FROM photos JOIN items ON items.id = photos.item_id"
         " WHERE photos.id = ?",
@@ -34,12 +23,15 @@ def get_photo(db: sqlite3.Connection, photo_id: int):
 
 def delete_photo(db: sqlite3.Connection, user_id: int, photo_id: int):
     """Delete a photo. Returns (item_id, file) where file is (sha256, ext) if no other photo
-    uses the same file and it can now be removed from disk, else None."""
+    uses the same file and it can now be removed from disk, else None.
+    Raises ValueError if missing. Call remove_photo_file only after this is committed.
+    """
     with write_transaction(db):
         photo = get_photo(db, photo_id)
         if photo is None:
             raise ValueError("That photo does not exist.")
         db.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
+        # Identical uploads share one file (stored by hash), so check no other photo uses it.
         shared = db.execute(
             "SELECT 1 FROM photos WHERE sha256 = ? AND ext = ?", (photo["sha256"], photo["ext"])
         ).fetchone()
@@ -53,6 +45,9 @@ def delete_photo(db: sqlite3.Connection, user_id: int, photo_id: int):
 
 
 def document_impact(db: sqlite3.Connection, document_id: int) -> dict:
+    """Count what deleting a document would affect: items, components and repair log entries."""
+
+    # Count rows for a query whose only value is the document id.
     def count(sql: str) -> int:
         return db.execute(sql, (document_id,)).fetchone()[0]
 
@@ -70,7 +65,10 @@ def document_impact(db: sqlite3.Connection, document_id: int) -> dict:
 
 
 def delete_document(db: sqlite3.Connection, user_id: int, document_id: int) -> str:
-    """Delete a document and its links. Returns its file's hash, so the file can be removed."""
+    """Delete a document and its links. Returns its file's hash, so the file can be removed.
+
+    Raises ValueError if the document does not exist. Each linked item gets a repair log line.
+    """
     with write_transaction(db):
         document = documents.get_document(db, document_id)
         if document is None:
@@ -80,8 +78,7 @@ def delete_document(db: sqlite3.Connection, user_id: int, document_id: int) -> s
             " WHERE document_id = ? AND item_id IS NOT NULL ORDER BY item_id",
             (document_id,),
         ).fetchall()
-        # The repair log is never deleted, so the entries that pointed at the document stay.
-        # They lose the link to the file, which is going, and keep what they said.
+        # Keep repair log entries, but drop their link to the document.
         db.execute(
             "UPDATE notes SET document_id = NULL, page = NULL WHERE document_id = ?",
             (document_id,),
@@ -105,7 +102,8 @@ def delete_document(db: sqlite3.Connection, user_id: int, document_id: int) -> s
 
 
 def component_blocker(db: sqlite3.Connection, component_id: int) -> str | None:
-    """Why a part cannot be deleted, or None if it can."""
+    """Return why a part cannot be deleted, or None if it can."""
+    # Used means listed on an item, or any movement names an item.
     used = db.execute(
         "SELECT 1 FROM parts_used WHERE component_id = ?"
         " UNION SELECT 1 FROM stock_movements WHERE component_id = ? AND item_id IS NOT NULL",
@@ -120,6 +118,7 @@ def component_blocker(db: sqlite3.Connection, component_id: int) -> str | None:
 
 
 def component_impact(db: sqlite3.Connection, component_id: int) -> dict:
+    """Count what deleting a component would remove: stock movements and document links."""
     movements = db.execute(
         "SELECT COUNT(*) FROM stock_movements WHERE component_id = ?", (component_id,)
     ).fetchone()[0]
@@ -130,7 +129,9 @@ def component_impact(db: sqlite3.Connection, component_id: int) -> dict:
 
 
 def delete_component(db: sqlite3.Connection, user_id: int, component_id: int) -> None:
-    """Delete a part that was never used on a repair. Raises ValueError, changing nothing."""
+    """Delete a part never used on a repair. Raises ValueError, changing nothing.
+    Its stock movements and document links go with it.
+    """
     with write_transaction(db):
         component = stock.get_component(db, component_id)
         if component is None:
@@ -159,8 +160,10 @@ def remove_photo_file(upload_dir: str, sha256: str, ext: str) -> None:
 
 
 def remove_document_file(upload_dir: str, sha256: str) -> None:
+    """Remove a document's PDF file. Call it after the delete has been committed."""
     images.path_for(upload_dir, sha256, "pdf", folder="documents").unlink(missing_ok=True)
 
 
 def photo_path(upload_dir: str, photo) -> Path:
+    """Return the path of a photo's full size file."""
     return images.path_for(upload_dir, photo["sha256"], photo["ext"])
