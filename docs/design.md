@@ -338,7 +338,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 ## 9. Code layout
 ### Reading the code
-The README promises code that is clear and readable, and `tests/test_code_readability.py` holds the code to it, so a new function that breaks these rules fails the build.
+The README promises code that is clear and readable. These are the conventions:
 - Every module, class, function and method has a short docstring: one line saying what it does, and at most four lines in all (for example, what a returned tuple holds). A function inside another function gets a `#` line instead.
 - Comments are one line, and only where the reason is not obvious: a lock, a limit, a safety check, or a unit such as pence.
 - Names are words. Nothing is shorter than three characters, apart from `_`, `db` (a database connection) and `OK` (a status level). A colour is `red`, `green` and `blue`, not `r`, `g` and `b`.
