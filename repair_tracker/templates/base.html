@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Repair Tracker{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% set favicon_icons = favicon_links() %}
+  {% if favicon_icons %}
+  <link rel="icon" href="{{ favicon_icons.ico }}" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" href="{{ favicon_icons.png }}" sizes="192x192">
+  {% endif %}
 </head>
 <body>
   <header>

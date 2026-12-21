@@ -221,7 +221,7 @@ def test_items_from_before_the_upgrade_get_0(tmp_path):
     )
     conn.commit()
     conn.close()
-    assert dbmodule.migrate(path) == ["0011"]
+    assert dbmodule.migrate(path, target="0011") == ["0011"]
     conn = dbmodule.connect(path)
     assert conn.execute("SELECT no_serial, serial_number FROM items").fetchone()[:] == (0, "")
     conn.close()
