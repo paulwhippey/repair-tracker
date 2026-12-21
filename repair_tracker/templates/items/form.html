@@ -23,9 +23,12 @@
   {% endif %}
   {{ field('make', 'Make', required=True) }}
   {{ field('model', 'Model', required=True) }}
-  {{ field('serial_number', 'Serial number') }}
-  <label class="check span-2"><input type="checkbox" name="no_serial" value="1"{% if form.get('no_serial') %} checked{% endif %}> This item has no serial number</label>
-  <small class="span-2">Enter the serial number, or tick the box. One or the other is needed, so that a missing serial number is never just forgotten.</small>
+  {# The serial number, the tick and its note are one cell, so the tick sits under the box. #}
+  <div class="field-group">
+    {{ field('serial_number', 'Serial number') }}
+    <label class="check"><input type="checkbox" name="no_serial" value="1"{% if form.get('no_serial') %} checked{% endif %}> This item has no serial number</label>
+    <small>Enter the serial number, or tick the box. One or the other is needed, so that a missing serial number is never just forgotten.</small>
+  </div>
   <label>Fault
     <textarea name="fault" rows="4">{{ form.get('fault', '') }}</textarea>
     {% if errors.get('fault') %}<span class="error">{{ errors['fault'] }}</span>{% endif %}
