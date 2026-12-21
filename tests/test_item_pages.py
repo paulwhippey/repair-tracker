@@ -704,3 +704,21 @@ def test_the_item_form_marks_the_required_fields_for_the_browser_too(signed_in):
     # none has to be able to stand in for it, and the page has no script to switch that over.
     assert " required" not in re.search(r'<input name="serial_number"[^>]*>', html).group(0)
     assert " required" not in re.search(r'<input name="purchase"[^>]*>', html).group(0)
+
+
+def test_a_long_make_and_model_are_saved_and_the_derived_name_is_cut_to_fit(signed_in, db):
+    make, model = "M" * 80, "N" * 80  # together longer than the 120 the name column allows
+    item = add_item(signed_in, make=make, model=model)
+    row = db.execute("SELECT name, make, model FROM items WHERE id = ?", (item,)).fetchone()
+    assert (row["make"], row["model"]) == (make, model)  # the details are kept whole
+    assert row["name"] == (make + " " + model)[:120]
+    edited = post(
+        signed_in,
+        f"/items/{item}/edit",
+        {"make": "A" * 80, "model": "B" * 80, "serial_number": "S", "purchase": "1", "fees": "0",
+         "acquired_on": "2026-12-01", "item_ref": db.execute(
+             "SELECT item_ref FROM items WHERE id = ?", (item,)).fetchone()[0]},
+        page=f"/items/{item}/edit",
+    )  # fmt: skip
+    assert edited.status_code == 302
+    assert len(db.execute("SELECT name FROM items WHERE id = ?", (item,)).fetchone()[0]) == 120

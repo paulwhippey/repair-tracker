@@ -54,8 +54,9 @@ def _check_ref_is_free(db: sqlite3.Connection, ref: str, own_id: int = 0) -> Non
 
 
 def _name_for(values: dict, ref: str) -> str:
-    """The stored name is just make and model, or the Item ID if neither is given."""
-    return " ".join(part for part in (values["make"], values["model"]) if part) or ref
+    """The stored name is just make and model, or the Item ID if neither is given. The database
+    allows 120 characters, and a make and a model can be 80 each, so a long one is cut."""
+    return (" ".join(part for part in (values["make"], values["model"]) if part) or ref)[:120]
 
 
 def log_entry(
