@@ -18,6 +18,7 @@ from . import (
     hoststatus,
     items,
     money,
+    settings,
     stages,
     status,
     stock,
@@ -172,6 +173,7 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         }
 
     app.jinja_env.globals["branding_logo"] = branding_logo
+    app.jinja_env.globals["current_theme"] = lambda: settings.theme(get_db())
 
     def favicon_links():
         """The addresses of the favicon's two pictures, or None. Each carries the hash, so a

@@ -18,10 +18,10 @@ The first release. The app is complete and in daily use on a home network.
 ### Reports, search and labels
 - Reports for a chosen year (money, profit, parts, repairs per month) with SVG charts and CSV downloads.
 - Search across items, logs, components and documents.
-- 14 x 40 mm Code 128 labels for the Nelko P21, printed over Bluetooth from the host. A Scan page and the search box open a record from a scanned code.
+- 14 x 40 mm Code 128 labels for the Nelko P21, printed over Bluetooth from the host. The search box opens a record from a scanned code.
 
 ### Config and host
-- A Config page with the sign-in logo, a favicon made from an uploaded PNG, the label printer settings, the licence and version facts, and the HTTPS certificate download.
+- A Config page with a choice of seven colour schemes, the sign-in logo, a favicon made from an uploaded PNG, the label printer settings, the licence and version facts, and the HTTPS certificate download.
 - A Host page and warning banner for disk, memory, temperature, updates, backups and disk health (SMART).
 - An installer for Ubuntu 24.04 with a firewall, key-only SSH, a sandboxed service, automatic updates and optional HTTPS through Caddy, and an uninstall script.
 - Automatic backups after each boot, with checksums, a checked restore, and an optional second copy on another disk.

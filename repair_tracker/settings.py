@@ -2,7 +2,7 @@
 
 import sqlite3
 
-from . import activity, printer
+from . import activity, printer, themes
 from .db import write_transaction
 
 
@@ -43,3 +43,8 @@ def printer_config(db: sqlite3.Connection) -> tuple[str | None, int]:
     except ValueError:
         density = printer.DEFAULT_DENSITY
     return address, density
+
+
+def theme(db: sqlite3.Connection) -> str:
+    """The name of the colour scheme in use. Anything stored that is not a scheme is ignored."""
+    return themes.choose(get(db, themes.SETTING))

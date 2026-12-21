@@ -163,5 +163,11 @@ def test_the_history_runs_the_full_page_width_under_the_details(signed_in):
 
 def test_receive_stock_labels(signed_in):
     html = page(signed_in, add_component(signed_in))
-    assert "Quantity <input" in html and "Price Each (£) <input" in html
-    assert "How many" not in html and "Cost of one (£)" not in html
+    assert "Quantity <input" in html and "Price each (£) <input" in html
+    assert "How many" not in html and "Cost of one (£)" not in html and "Price Each" not in html
+
+
+def test_the_add_component_form_says_price_each(signed_in):
+    html = signed_in.get("/stock/new").get_data(as_text=True)
+    assert "Price each (£)" in html
+    assert "Cost of one part" not in html

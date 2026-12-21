@@ -16,7 +16,7 @@ from flask import (
     url_for,
 )
 
-from . import about, auth, branding, images, printer, settings
+from . import about, auth, branding, images, printer, settings, themes
 from .db import get_db
 
 bp = Blueprint("config", __name__, url_prefix="/config")
@@ -47,6 +47,8 @@ def show_config():
         printer_range=(printer.MIN_DENSITY, printer.MAX_DENSITY),
         logo=branding.get_logo(db),
         favicon=branding.get_favicon(db),
+        schemes=themes.SCHEMES,
+        scheme_in_use=settings.theme(db),
         max_mb=images.MAX_LOGO_BYTES // (1024 * 1024),
         licence=text,
         licence_name=about.licence_name(text),
@@ -138,6 +140,21 @@ def remove_favicon():
         flash("Favicon removed.", "success")
     else:
         flash("There is no favicon to remove.", "error")
+    return redirect(url_for("config.show_config"))
+
+
+@bp.route("/theme", methods=("POST",))
+def save_theme():
+    """Choose the colour scheme, which is the same for everyone who signs in."""
+    name = request.form.get("theme", "")
+    if not themes.valid(name):
+        flash("Choose one of the colour schemes shown.", "error")
+        return redirect(url_for("config.show_config"))
+    if name == settings.theme(get_db()):
+        flash(f"{themes.SCHEMES[name][0]} is already in use.", "success")
+        return redirect(url_for("config.show_config"))
+    settings.put(get_db(), g.user["id"], themes.SETTING, name)
+    flash(f"Colour scheme changed to {themes.SCHEMES[name][0]}.", "success")
     return redirect(url_for("config.show_config"))
 
 
