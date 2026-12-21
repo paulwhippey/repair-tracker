@@ -2,7 +2,7 @@
 {% block title %}{{ 'Edit component' if component else 'Add a component' }} - Repair Tracker{% endblock %}
 {% block content %}
 <h1>{{ 'Edit ' ~ component_code(component['id']) if component else 'Add a component' }}</h1>
-<form method="post">
+<form method="post" class="two-col">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {# Pressing Enter in a field, as a barcode scanner does after a scan, presses the form's
      first submit button. This one is disabled, so Enter does nothing and the form is only
@@ -25,7 +25,7 @@
   {{ field('quantity', 'Quantity in stock now') }}
   {{ field('unit_cost', 'Price each (£)', 'Held to the nearest penny.') }}
   {% endif %}
-  <button type="submit">Save</button>
+  <button type="submit" class="span-2">Save</button>
 </form>
 <p><a href="{{ url_for('stock.show_component', component_id=component['id']) if component else url_for('stock.list_stock') }}">Cancel</a></p>
 {% endblock %}

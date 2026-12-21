@@ -22,6 +22,13 @@ header a:hover, header a:focus-visible, header button:hover, header button:focus
 .signout { display: flex; gap: 0.75rem; align-items: center; margin: 0; }
 main { max-width: 88rem; margin: 1.5rem auto; padding: 0 1.5rem; }
 form { display: grid; gap: 0.75rem; max-width: 22rem; }
+/* The Add and Edit forms for items and components: two columns, and one when the window is narrow. */
+form.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1.5rem; max-width: 52rem; align-items: start; }
+form.two-col .span-2 { grid-column: 1 / -1; }
+form.two-col .field-group { display: grid; gap: 0.5rem; min-width: 0; }
+form.two-col input:not([type="checkbox"]), form.two-col textarea, form.two-col select { width: 100%; box-sizing: border-box; }
+form.two-col button.span-2 { justify-self: start; }
+@media (max-width: 45rem) { form.two-col { grid-template-columns: minmax(0, 1fr); } }
 label { display: grid; gap: 0.25rem; }
 input { padding: 0.5rem; font-size: 1rem; }
 button { padding: 0.5rem 1rem; font-size: 1rem; cursor: pointer; }
