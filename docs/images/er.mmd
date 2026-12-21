@@ -1,6 +1,7 @@
 erDiagram
   USERS ||--o{ ITEMS : "creates"
   USERS ||--o| BRANDING : "sets the logo"
+  USERS ||--o{ SETTINGS : "changes"
   USERS ||--o{ COMPONENTS : "creates"
   USERS ||--o{ PHOTOS : "adds"
   USERS ||--o{ PARTS_USED : "records"
@@ -127,6 +128,12 @@ erDiagram
     text action
     text target
     text created_at
+  }
+  SETTINGS {
+    text name PK "such as printer_address"
+    text value
+    int updated_by FK
+    text updated_at
   }
   BRANDING {
     int id PK "always 1, so one row at most"

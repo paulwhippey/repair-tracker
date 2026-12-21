@@ -4,4 +4,10 @@
 <p class="flash error">{{ label['error'] }}</p>
 {% else %}
 <p><img class="label" src="{{ label['png'] }}" alt="The label for this record: its code in large type with a barcode beneath"></p>
+{% if label['print_url'] %}
+<form method="post" action="{{ label['print_url'] }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit">Print label</button>
+</form>
+{% endif %}
 {% endif %}

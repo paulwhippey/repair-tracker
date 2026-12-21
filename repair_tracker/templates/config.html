@@ -30,6 +30,34 @@
 </section>
 
 <section class="panel">
+  <h2>Label printer</h2>
+  {% if not printer_supported %}
+  <p>Printing from the app is done by the host, over Bluetooth. This computer cannot do that, so the Print label button is not shown here. You can still set the printer up now.</p>
+  {% else %}
+  <p>The Nelko P21 prints over Bluetooth from the host. Pair it with the host first (see the install guide), then enter its address here. The Print label button then appears under each label.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('config.save_printer') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Bluetooth address
+      <input name="address" value="{{ printer_address or '' }}" placeholder="AA:BB:CC:DD:EE:FF" maxlength="17" autocomplete="off">
+    </label>
+    <small>Leave it empty and save to remove the printer.</small>
+    <label>Print darkness ({{ printer_range[0] }} to {{ printer_range[1] }})
+      <input name="density" value="{{ printer_density }}" inputmode="numeric" size="3">
+    </label>
+    <small>If the thin bars of a barcode run together, lower this. If the print is faint, raise it.</small>
+    <button type="submit">Save the printer</button>
+  </form>
+  {% if printer_address %}
+  <form method="post" action="{{ url_for('config.check_printer') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Check the printer</button>
+  </form>
+  <p class="note">Checking asks the printer how it is and prints nothing. The printer must be switched on, close to the host, and not connected to the Nelko app on a phone.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
   <h2>About</h2>
   <p>Repair Tracker is a small, self-hosted web app for buying, repairing and selling on electronic items. It tracks each repair, keeps a searchable repair log, controls component stock and shows the profit on every item.</p>
   <dl class="details">

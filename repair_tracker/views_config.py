@@ -1,11 +1,13 @@
 """The Config page: the sign-in logo and about information. The logo itself is public."""
 
 import hashlib
+from pathlib import Path
 
 from flask import (
     Blueprint,
     Response,
     abort,
+    current_app,
     flash,
     g,
     redirect,
@@ -14,7 +16,7 @@ from flask import (
     url_for,
 )
 
-from . import about, auth, branding, images
+from . import about, auth, branding, images, printer, settings
 from .db import get_db
 
 bp = Blueprint("config", __name__, url_prefix="/config")
@@ -32,8 +34,13 @@ def _require_login():
 def show_config():
     db = get_db()
     text = about.licence_text()
+    address, density = settings.printer_config(db)
     return render_template(
         "config.html",
+        printer_supported=printer.supported(),
+        printer_address=address,
+        printer_density=density,
+        printer_range=(printer.MIN_DENSITY, printer.MAX_DENSITY),
         logo=branding.get_logo(db),
         max_mb=images.MAX_LOGO_BYTES // (1024 * 1024),
         licence=text,
@@ -68,6 +75,57 @@ def remove_logo():
         flash("Logo removed.", "success")
     else:
         flash("There is no logo to remove.", "error")
+    return redirect(url_for("config.show_config"))
+
+
+@bp.route("/printer", methods=("POST",))
+def save_printer():
+    """Save the label printer's address and print darkness. An empty address removes it."""
+    db = get_db()
+    text = request.form.get("address", "").strip()
+    try:
+        density = printer.parse_density(request.form.get("density", ""))
+        address = printer.parse_address(text) if text else None
+    except ValueError as error:
+        flash(str(error), "error")
+        return redirect(url_for("config.show_config"))
+    if address is None:
+        if not settings.remove(db, g.user["id"], settings.PRINTER_ADDRESS):
+            flash("Enter the printer's Bluetooth address.", "error")
+            return redirect(url_for("config.show_config"))
+        settings.put(db, g.user["id"], settings.PRINTER_DENSITY, str(density))
+        flash("The printer has been removed.", "success")
+    else:
+        settings.put(db, g.user["id"], settings.PRINTER_ADDRESS, address)
+        settings.put(db, g.user["id"], settings.PRINTER_DENSITY, str(density))
+        flash("Printer saved. Use Check the printer to make sure it can be reached.", "success")
+    return redirect(url_for("config.show_config"))
+
+
+@bp.route("/printer/check", methods=("POST",))
+def check_printer():
+    """Ask the printer how it is, without printing a label."""
+    address, _ = settings.printer_config(get_db())
+    if not printer.supported():
+        flash("This computer cannot print over Bluetooth. Printing is done by the host.", "error")
+    elif address is None:
+        flash("No printer has been set up yet.", "error")
+    else:
+        lock = Path(current_app.config["DATABASE"]).parent / "printer.lock"
+        try:
+            result = printer.check_printer(address, lock)
+        except printer.PrinterError as problem:
+            flash(str(problem), "error")
+        else:
+            battery = ""
+            if result["battery"] is not None:
+                battery = (
+                    f" Battery {result['battery']}%{' (charging)' if result['charging'] else ''}."
+                )
+            if result["problem"]:
+                flash(f"The printer answered, but: {result['problem']}{battery}", "error")
+            else:
+                flash(f"The printer is ready.{battery}", "success")
     return redirect(url_for("config.show_config"))
 
 

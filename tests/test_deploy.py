@@ -330,6 +330,7 @@ def test_a_dry_run_lists_the_whole_install_and_changes_nothing(host):
     joined = "\n".join(steps)
     assert "apt-get install -y python3 python3-flask python3-pil gunicorn" in joined
     assert "python3-pkg-resources" in joined  # gunicorn 20.1 needs it
+    assert "bluez" in joined  # pairing the label printer (bluetoothctl)
     assert "useradd --system --user-group --no-create-home" in joined
     assert "write /etc/repair-tracker/repair-tracker.env (mode 0640)" in joined
     assert "systemctl enable repair-tracker.service" in joined
@@ -517,7 +518,9 @@ def test_the_web_service_runs_as_its_own_user_inside_a_sandbox():
     }.items():
         assert service[setting] == value, setting
     assert service["CapabilityBoundingSet"] == ""  # no special powers at all
-    assert "AF_BLUETOOTH" not in service["RestrictAddressFamilies"]
+    families = service["RestrictAddressFamilies"].split()
+    assert "AF_BLUETOOTH" in families  # for printing labels
+    assert set(families) == {"AF_UNIX", "AF_INET", "AF_INET6", "AF_BLUETOOTH"}  # and nothing else
     assert service["Restart"] == "on-failure"
     assert "--preload" in service["ExecStart"]
     assert "${REPAIR_TRACKER_BIND}" in service["ExecStart"]

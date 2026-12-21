@@ -102,7 +102,8 @@ def test_this_copy_panel_names_what_it_runs_on(signed_in):
     html = signed_in.get("/config").get_data(as_text=True)
     for label in ("Python", "Flask", "Pillow", "SQLite", "Database version"):
         assert f"<dt>{label}</dt>" in html, label
-    assert "<dt>Database version</dt><dd>0009</dd>" in html
+    latest = sorted(p.name[:4] for p in (ROOT / "repair_tracker" / "migrations").glob("*.sql"))[-1]
+    assert f"<dt>Database version</dt><dd>{latest}</dd>" in html
 
 
 def test_the_built_with_table_lists_each_part_and_its_licence(signed_in):

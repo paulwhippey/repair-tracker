@@ -43,7 +43,8 @@ Two people, each with their own login. Every change records who made it and when
 ### Labels and scanning
 
 - Labels for items and stock bins, sized 14 x 40 mm for the Nelko P21. An item's label has its 12 digit Item ID in large type with a Code 128 barcode of it beneath. A component's has the part number in large type and a barcode of its `C-` code.
-- The app produces the image as it reads (320 x 96 pixels). The Label box on an item or stock page holds just its heading and the picture. Save the picture and print it from the Nelko app. The picture's own address also offers it as a download if `?download=1` is added.
+- The app produces the image as it reads (320 x 96 pixels). The Label box on an item or stock page holds its heading and the picture, and a Print label button once a printer is set up. The button sends the label straight to the printer. Without a printer, save the picture and print it from the Nelko app. The picture's own address also offers it as a download if `?download=1` is added.
+- **Label printer.** The Nelko P21 prints over Bluetooth from the host. The printer is paired with the host once, and its address and print darkness are saved in a Label printer panel on the Config page. A Check the printer button reports whether it is ready and its battery, and prints nothing. A printer that is not ready (lid open, no labels, too hot) is explained in plain words. Only one label prints at a time. It cannot be used from a Mac, which has no way to open the connection, and there the button is not shown.
 - A USB barcode scanner types the code into the search box and presses Enter. An Item ID, an `R-` code or a `C-` code opens that record. A code that matches nothing says so. Anything else is an ordinary search.
 - The Add and Edit forms for items and components ignore Enter, so a scan into a serial number field does not save the form.
 
@@ -81,9 +82,8 @@ In the order I would do them.
 
 | # | What | Why |
 |---|---|---|
-| 1 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore | The host has not yet run the newest version. A backup of the live data should also be copied off the host's disk |
+| 1 | Install the latest version on the host, then run `check-history`, make a backup, and test a restore. Pair the printer, check it from the Config page, and print one item label and one part label | The host has not yet run the newest version, and printing has been tested only against a pretend printer. Look at the printed bars and scan them. A backup of the live data should also be copied off the host's disk |
 | 2 | HTTPS with Caddy and a local certificate authority | The sign-in travels in plain text across the home network. Browsers on the network need to trust the certificate |
-| 3 | Print straight from the host to the P21 over Bluetooth (optional) | Saves downloading the image and opening the Nelko app. Sends the same barcode image. The protocol is unofficial, so image download stays as the fallback |
 
 Proposed, but not agreed:
 
@@ -124,7 +124,7 @@ Proposed, but not agreed:
 | Charts | Server-drawn SVG | No JavaScript library to maintain |
 | HTTPS | Planned: Caddy with a local certificate authority | The sign-in is plain text on the home network without it |
 | Network | Guest wifi separate from the main network, managed on the router | Keeps visitors away from the host |
-| Label printing | Image download now. Direct Bluetooth later, using our own small module | Avoids depending on a third-party script |
+| Label printing | Direct over Bluetooth from the host using our own small module, with the image download as the fallback | The browser cannot reach a Bluetooth Classic device. Avoids depending on a third-party script |
 
 ## Assumptions to confirm
 

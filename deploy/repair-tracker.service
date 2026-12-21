@@ -40,9 +40,9 @@ RestrictSUIDSGID=true
 LockPersonality=true
 SystemCallArchitectures=native
 CapabilityBoundingSet=
-# The app only needs network and local sockets. Printing to the label printer over Bluetooth
-# (phase 8) will also need AF_BLUETOOTH here.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# The app needs network and local sockets, and Bluetooth sockets to print labels on the Nelko
+# printer (a serial connection over Bluetooth, which needs no device file and no privilege).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_BLUETOOTH
 
 [Install]
 WantedBy=multi-user.target

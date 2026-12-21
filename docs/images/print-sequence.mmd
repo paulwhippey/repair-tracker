@@ -1,0 +1,27 @@
+sequenceDiagram
+  participant U as User
+  participant A as Flask app
+  participant L as printer.lock
+  participant P as Nelko P21
+  U->>A: Press Print label on an item or stock page
+  A->>A: Draw the label (320 x 96), turn it to 96 x 320 for the print head
+  A->>L: Take the lock, one print at a time
+  alt Another print is running for more than 10 seconds
+    A-->>U: The printer is busy with another label
+  else Lock taken
+    A->>P: Connect to the saved address, channel 1
+    alt Cannot connect
+      A-->>U: Could not reach the printer, with the likely reason
+    else Connected
+      A->>P: Status question
+      P-->>A: Status byte
+      alt Lid open, no labels, too hot, busy and so on
+        A-->>U: The reason in plain words, nothing is printed
+      else Ready, or no answer
+        A->>P: SIZE, GAP, DIRECTION, DENSITY, CLS, BITMAP and the picture, PRINT 1
+        A->>P: Close the connection
+        A->>A: Record who printed which label
+        A-->>U: Label sent to the printer
+      end
+    end
+  end
