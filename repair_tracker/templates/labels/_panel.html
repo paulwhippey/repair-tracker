@@ -1,13 +1,7 @@
-{# A label preview and its downloads. Needs: label (from views_labels.panel). #}
+{# The label for a record. Needs: label (from views_labels.panel). #}
 <h2>Label</h2>
 {% if label['error'] %}
 <p class="flash error">{{ label['error'] }}</p>
 {% else %}
 <p><img class="label" src="{{ label['png'] }}" alt="The label for this record: its code in large type with a barcode beneath"></p>
-<p>
-  <a href="{{ label['png'] }}?download=1">Download label</a>
-  <a href="{{ label['png'] }}?rotate=cw&download=1">Download turned clockwise</a>
-  <a href="{{ label['png'] }}?rotate=ccw&download=1">Download turned anticlockwise</a>
-</p>
-<p><small>The barcode holds {{ label['code'] }}. Scanning it into the search box opens this record. The first download is the label as it reads. The turned ones are the shape the printer takes. If a printed label reads sideways or upside down, use the other turn.</small></p>
 {% endif %}

@@ -40,13 +40,6 @@ def go(code: str):
     abort(404)
 
 
-def _rotation() -> str | None:
-    rotate = request.args.get("rotate", "")
-    if rotate not in ("", "cw", "ccw"):
-        abort(400, "rotate must be cw or ccw.")
-    return rotate or None
-
-
 def _png(image, filename: str) -> Response:
     response = Response(labels.to_png(image), mimetype="image/png")
     if request.args.get("download") == "1":
@@ -66,13 +59,11 @@ def item_label(item_id: int):
     item = items.get_item(get_db(), item_id)
     if item is None:
         abort(404)
-    rotate = _rotation()
     try:
-        image = labels.item_label(item, rotate=rotate, **_size())
+        image = labels.item_label(item, **_size())
     except labels.LabelError as problem:
         abort(400, str(problem))
-    suffix = f"-{rotate}" if rotate else ""
-    return _png(image, f"label-{item['item_ref']}{suffix}.png")
+    return _png(image, f"label-{item['item_ref']}.png")
 
 
 @bp.route("/labels/component/<int:component_id>.png")
@@ -80,11 +71,9 @@ def component_label(component_id: int):
     component = stock.get_component(get_db(), component_id)
     if component is None:
         abort(404)
-    rotate = _rotation()
     code = stock.component_code(component_id)
     try:
-        image = labels.component_label(component, code, rotate=rotate, **_size())
+        image = labels.component_label(component, code, **_size())
     except labels.LabelError as problem:
         abort(400, str(problem))
-    suffix = f"-{rotate}" if rotate else ""
-    return _png(image, f"label-{code}{suffix}.png")
+    return _png(image, f"label-{code}.png")

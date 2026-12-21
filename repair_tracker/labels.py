@@ -2,8 +2,7 @@
 
 The P21 prints at 203 dots per inch with a print head 96 dots (12 mm) wide, and a 14 x 40 mm
 label is 320 dots long. A label is drawn the way it reads on the item, 320 wide and 96 high,
-as pure black and white, because the printer has no grey. It can also be turned on its side,
-96 wide and 320 high, which is the shape the printer is sent.
+as pure black and white, because the printer has no grey.
 
 An item's label has its 12 digit Item ID in large type and as the barcode. A component's has
 the part number in large type and its C- code as the barcode. The USB scanner types what it
@@ -82,13 +81,8 @@ def render(
     text: str,
     length: int = 320,
     height: int = 96,
-    rotate: str | None = None,
 ) -> Image.Image:
-    """Draw a label: text in large type, with the barcode of code beneath it.
-
-    rotate is None for the label as it reads, or "cw" or "ccw" to turn it a quarter turn
-    into the shape the printer is sent.
-    """
+    """Draw a label: text in large type, with the barcode of code beneath it."""
     if not (64 <= height <= 400 and 128 <= length <= 1200):
         raise LabelError("The label size is outside what the printer can print.")
     module = module_dots(code, length)
@@ -122,12 +116,7 @@ def render(
     y = PAD + (room - (b - t)) // 2 - t
     draw.text((x, y), shown, font=font, fill=0)
 
-    image = to_black_and_white(image)
-    if rotate == "cw":
-        image = image.rotate(-90, expand=True)
-    elif rotate == "ccw":
-        image = image.rotate(90, expand=True)
-    return image
+    return to_black_and_white(image)
 
 
 def to_png(image: Image.Image) -> bytes:
