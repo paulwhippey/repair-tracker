@@ -56,10 +56,14 @@ def test_every_component_field_is_still_there_once(signed_in):
     ]  # fmt: skip
 
 
-def test_the_long_items_span_both_columns(signed_in):
+def test_the_no_serial_tick_is_under_the_serial_number_and_save_spans_both_columns(signed_in):
     form = form_of(signed_in, "/items/new")
-    assert 'class="check span-2"' in form
-    assert '<small class="span-2">Enter the serial number' in form
+    # The tick is not spanning: it sits in the same cell as the serial number box, under it.
+    assert 'class="check span-2"' not in form
+    cell = re.search(r'<div class="field-group">(.*?)</div>', form, re.S).group(1)
+    assert names(cell) == ["serial_number", "no_serial"]
+    assert cell.index('name="serial_number"') < cell.index('name="no_serial"')
+    assert "Enter the serial number, or tick the box" in cell
     # The two text areas sit side by side, so they are not spanning.
     assert re.search(r"<label>Fault\s*<textarea", form)
 
