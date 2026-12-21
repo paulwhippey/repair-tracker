@@ -20,6 +20,7 @@ A single Flask application serves HTML pages. There is no separate API, no JavaS
 | Data | SQLite in WAL mode | Items, stock, users, activity |
 | Files | Folder outside the web root | Photos and PDFs, named by checksum |
 | Web server | Gunicorn behind systemd | Runs the app, restarts on failure |
+| HTTPS | Caddy, from Ubuntu's own packages, with its own certificate authority | Terminates TLS in front of the app and forwards to it on this host's own address. See HTTPS below |
 | Backup | Shell script and systemd timer | Backup after each boot to a local folder |
 | Labels | Pillow for the drawing, and a Code 128 encoder written for the project (`barcode.py`) | Makes the label images. Pillow is on Ubuntu 24.04 as `python3-pil`. The encoder is about 60 lines, so there is no barcode dependency |
 | Charts | Server-drawn SVG (`charts.py`) | The Reports page |
@@ -135,7 +136,7 @@ The Print label button under a label sends it to the Nelko P21 from the host (`p
 - **Settings.** The address and the print darkness (1 to 15, default 10) are kept in the `settings` table (migration 0010), so a backup holds them. The address is checked against the form `AA:BB:CC:DD:EE:FF` before it is ever used, so it cannot be anything else. Darkness matters because the barcode's bars are only 2 dots wide, and a print that is too dark makes them run together. The Config page has a Check the printer button that asks for the status and battery and prints nothing.
 - **Sandbox.** The service's allowed address families gain `AF_BLUETOOTH`, and nothing else. Opening an RFCOMM socket needs no root and no device file, so `PrivateDevices` and the empty capability set stay as they are. The installer adds Ubuntu's `bluez` package, which provides `bluetoothctl` for pairing the printer once.
 - **Logging.** Each label sent is recorded in the activity log with who sent it and which label. Saving or removing the printer is logged too.
-- **Testing without a printer.** `tests/test_printer.py` runs the real code against `FakePrinter`, a thread at the other end of a connected pair of sockets. It answers the way the printer is documented to and keeps every byte it is sent, so a test checks exactly what would go over the air, including a printer that is not ready, one that does not answer, one that answers in pieces, and one that hangs up. The real Bluetooth socket is checked only for the arguments it is made with. **The real printer has not been tried yet.**
+- **Testing without a printer.** `tests/test_printer.py` runs the real code against `FakePrinter`, a thread at the other end of a connected pair of sockets. It answers the way the printer is documented to and keeps every byte it is sent, so a test checks exactly what would go over the air, including a printer that is not ready, one that does not answer, one that answers in pieces, and one that hangs up. The real Bluetooth socket is checked only for the arguments it is made with. Printing on the real printer has been tried at the default darkness of 10: the quality matches a print from the official Nelko app, and the printed barcodes scan without trouble.
 
 ### Search
 
@@ -226,6 +227,20 @@ The Config page (`/config`, `views_config.py`) is reached from a Config link in 
 - **The sign-in page.** The form sits in a card centred across and down the page, with the logo above the "Sign in" heading when there is one. The page's messages, such as a wrong password or a lockout, are shown inside the card so they are centred with it. To allow that, the page template has a `flashes` block that the sign-in page empties and draws itself. Every other page still shows its messages where it always did. The logo is looked up by a template function (`branding_logo`), so the sign-in code is unchanged.
 - **About.** The licence name and copyright line are read from the licence text, and the full text is behind a "Read the full licence" disclosure (a plain `details` element, so no JavaScript). The installer copies only the `repair_tracker` folder to the host, so a copy of the top-level `LICENSE` is kept in the package as `LICENSE.txt`, and a test fails if the two differ. A "This copy" panel shows the Python, Flask, Pillow and SQLite versions and the database version, and a "Built with" table lists the main parts and their licences. The text is escaped like everything else.
 
+### HTTPS
+
+![Deployment](images/deployment.png)
+
+`install.sh --https ronalson.local` puts Caddy in front of the app. It is the one piece of the host that is not the app's own code, and it does one job.
+
+- **The path.** A browser connects to Caddy on 443. Caddy answers with a certificate for `ronalson.local` and passes the request on, as plain HTTP, to the app on `127.0.0.1:8080`. Port 80 only redirects to 443. The app listens on the host's own address and nothing else, so Caddy is the only way to it, and the firewall opens 443 and 80 to the home network but not the app's port.
+- **Why a local authority.** The name only exists on the home network, so no public authority will sign for it. Caddy makes its own (`tls internal` in `deploy/Caddyfile.template`) and signs a short-lived certificate for the name, renewing it by itself, including after the host has been switched off. The authority's root certificate lasts ten years. Each computer is told once to trust it. Firefox has its own list of authorities, so on Firefox this is an import in its settings. The Config page offers the certificate for download (the installer copies it to `/var/lib/repair-tracker/https/root.crt`) and says how to trust it. Only a file that is plainly a certificate (a PEM block, under 20 kB) is ever served, and the key is never copied.
+- **Believing the proxy.** With `REPAIR_TRACKER_HTTPS=1` the app trusts Caddy's `X-Forwarded-Proto` header, and only that one: not the host name and not the address. It is the only way the app can tell whether a request was secure, since Caddy talks to it over plain HTTP. This is safe only because nothing else can reach the app, which is why the installer changes the bind address in the same step. With the setting off, the header is ignored.
+- **Cookie and HSTS.** The session cookie is marked `Secure` (and stays `HttpOnly` and `SameSite=Lax`). A `Strict-Transport-Security: max-age=604800` header (a week, `REPAIR_TRACKER_HSTS_SECONDS`) is sent on every response that arrived over HTTPS, and never over plain HTTP. There is no `includeSubDomains` and no `preload`. The week is short so a mistake with the certificate is not locked in. A browser ignores the header when it was shown a certificate warning, so clicking past the warning before trusting the authority does no harm. Raise the time once it works everywhere.
+- **The installer.** `--https NAME` accepts only a plain lower case host name, checked before anything runs. It installs `caddy`, keeps a Caddyfile that was there as `Caddyfile.pre-repair-tracker`, writes ours from the template, checks it with `caddy validate` (putting the old one back and stopping if it fails), enables and restarts Caddy, waits for the certificate, copies it for the app, and checks that `https://NAME` answers. It changes `REPAIR_TRACKER_BIND` and `REPAIR_TRACKER_HTTPS` in an existing settings file in place (`set_env`), leaving every other line and the file's owner and mode alone. The firewall step opens 443 and 80 and removes the app port's old rule. Without `--https` nothing changes.
+- **Trying it for real.** The template was run through a real Caddy (2.11 on a Mac) with the app behind it. The certificate chained to Caddy's root and named `ronalson.local`, the secure cookie and HSTS header were sent, plain HTTP was redirected, and the downloaded certificate was identical to Caddy's root. Ubuntu 24.04 has Caddy 2.6.2, whose Caddyfile accepts everything the template uses (`skip_install_trust`, `tls internal`, `reverse_proxy`). The installer itself has been tested only with fake commands, as before.
+- **Not covered.** The Caddy service and its certificate authority are in `/var/lib/caddy`, which the backups do not hold. A rebuilt host makes a new authority, and each computer has to trust it again.
+
 ### Signing in
 
 After signing in the app opens the Items list. A visitor sent to sign in from a particular page, such as a scanned label's address, goes back to that page. The site's address (`/`) counts as no particular page, and redirects to the Items list.
@@ -245,7 +260,8 @@ After signing in the app opens the Items list. A visitor sent to sign in from a 
 | Script injection | Jinja auto-escaping, a strict content security policy, no JavaScript and no inline styles |
 | App compromise | Own unprivileged user, no shell, read-only code owned by root, systemd sandbox (`NoNewPrivileges`, `ProtectSystem=strict`, no capabilities, limited sockets), and one writable folder |
 | SSH attack | Key-only SSH, root login off, allowed only from the user's computer. The installer will not lock the person installing out |
-| Eavesdropping on the network | The app is on the home network only. HTTPS is planned (section 10) |
+| Eavesdropping on the network | The app is on the home network only, and with `--https` everything goes over TLS from Caddy, with a secure-only session cookie and HSTS (see HTTPS) |
+| Someone with the local authority's key | They could pass for any website to a computer that trusts it. The key is readable only by Caddy, and the authority's certificate should be trusted only on your own computers |
 | Supply chain | Few dependencies, apt packages where available, pinned PyPI packages, no npm |
 | Unpatched system | `unattended-upgrades` for Ubuntu security fixes |
 | Disk failure or ransomware | Backups with generations and checksums, a restore that checks everything first and a way to test it without touching live data. They sit on the same disk, so they do not survive that disk failing or being encrypted unless copied elsewhere |
@@ -265,7 +281,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - The app runs as `repairtracker`, a system user with no password, shell or home folder, under gunicorn with 2 workers. systemd restarts it if it fails, and stops trying after 5 failures in 5 minutes. The unit applies `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, kernel and control group protection, `RestrictAddressFamilies` limited to ordinary and local sockets, no capabilities and `UMask=0027`. A system call filter was left out, because it is the kind of setting that can break a program in ways that are hard to see until it is tried on the real host.
 - gunicorn is started with `--preload`, so the app, and therefore any database migration, runs once before the workers are created. A file lock in `db.migrate` also makes sure that two processes starting at the same time cannot both run a migration.
 - The installer is `deploy/install.sh`. It can be run again to upgrade. It never overwrites settings, copies the database before an upgrade (the last three copies are kept), and has a `--dry-run` mode that prints every command and changes nothing. The safety copy runs from the freshly installed code, because the folder the install was started from may be in a home folder the app's user cannot enter. The firewall and SSH steps need explicit addresses, so it never guesses. Before the firewall is switched on it checks every open SSH session, and refuses if any of them would be cut off. The SSH rule is added before the firewall is enabled. Turning off SSH passwords is offered only when the login has a key to fall back on, and is checked with `sshd -t` and undone if that fails.
-- The firewall is `ufw`: deny incoming, allow outgoing, SSH from one address and the app port from the home network.
+- The firewall is `ufw`: deny incoming, allow outgoing, SSH from one address, and the home network allowed to reach either the app port (plain HTTP) or ports 443 and 80 (with `--https`).
 - The host is powered on and off often. SQLite WAL mode and a clean service shutdown protect the data. A UPS is the only complete protection against sudden power loss.
 
 ## 7. Backup and restore
@@ -290,6 +306,7 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 - A concurrency test, with two connections racing for the last part.
 - A migration test that upgrades a database that already holds data, including the status history rebuilt from the activity log.
 - Login, CSRF and upload tests, including rejected file types. A test walks every route to check that each needs a login and each POST needs a CSRF token.
+- Page tests for HTTPS (the secure cookie, believing only the proxy's scheme, HSTS on every response and only over HTTPS, and the certificate download), installer tests for `--https` (the plan, the firewall, host name checks, the template, `set_env`) and a real `caddy validate` where Caddy is installed.
 - Page tests for the layout (every panel present once, every tag closed), the new-tab links, the stage bar having nothing to click, the forms ignoring Enter and insisting on their required details, the scan lookup, and every report and download.
 - Host status tests that build sample `/proc`, `/sys` and `/run` folders, check every level boundary and that nothing is written, and check the page, the banner and the command.
 - Label tests that check every bar of a drawn label against the encoding.
@@ -322,21 +339,22 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 | `deletion.py` | Deleting an item and what hangs off it, for the `delete-item` command only |
 | `views_items.py`, `views_stock.py`, `views_documents.py`, `views_search.py`, `views_labels.py`, `views_reports.py` | Web pages. They read the form, call the rules and show the result |
 | `wsgi.py` | The entry point gunicorn uses |
-| `deploy/` | The installer, backup and restore scripts, systemd units and example settings |
+| `deploy/` | The installer, backup and restore scripts, systemd units, the Caddyfile template and example settings |
 | `scripts/` | Development helpers, such as `load_test_data.py`. Not installed on the host |
 
 ## 10. Risks and open items
 
 | Item | Note |
 |---|---|
-| Printing never tried on the real printer | The protocol is unofficial and the code is tested only against a pretend printer. Pair the printer, use Check the printer, then print one label and look at it. If the barcode bars run together, lower the print darkness |
+| Printer protocol is unofficial | It was reverse engineered by a community project and may change if Nelko updates the firmware. Printing has been checked on a real P21. The image download stays as the fallback |
 | One Bluetooth connection | The printer accepts one link at a time. If the Nelko app on a phone is connected, printing fails with a message saying so |
 | Bluetooth on the host | The NUC's controller is visible to `bluetoothctl`. Confirm it can reach the printer from where the printer sits. Bluetooth reaches about 10 metres, less through walls |
 | Scanner behaviour | The scanner must be in keyboard mode and send Enter. A keyboard-mode scanner types into whichever field has focus, so a scan while a note is being typed would put the code in the note |
 | Backups on the same disk | A failed disk loses the data and the backups together. Copy the backup folder elsewhere now and then, and test restores |
 | Newest version on the host | The installer, units and scripts are tested with fake commands, and an earlier version has been installed on the host. Run the dry run first, follow `install.md`, and test a restore |
-| Plain HTTP | The sign-in travels unencrypted across the home network until HTTPS is added |
-| Browser trust for a local CA | When HTTPS is added, any browser on the network needs to trust the certificate |
+| Plain HTTP until `--https` is used | Without it the sign-in travels unencrypted across the home network |
+| Trusting the local authority | Each computer must trust Caddy's root certificate once, and Firefox needs it imported in its own settings. Until then the browser warns. A rebuilt host makes a new authority |
+| Name resolution | The certificate is for `ronalson.local` only, so opening the app by its IP address warns. Bonjour finds `.local` names on a Mac |
 | Python without FTS5 | A Python whose SQLite lacks FTS5 cannot run the app. Ubuntu's does not have this problem |
 | Pillow version | The tests ran on Pillow 13 on a Mac. Ubuntu's `python3-pil` is 10.2. The code uses only features present in 10.1 and later, but run the tests on the host to confirm |
 | HEIC photos | Photos in HEIC format are refused |
@@ -350,8 +368,8 @@ The step-by-step guide is [install.md](install.md). The design decisions are:
 
 Also in `scope.md`, in the order I would do them.
 
-1. **Install the latest version on the host and try the printer.** Run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk. Then pair the printer with the host, save its address on the Config page, use Check the printer, and print one item label and one part label. Look at the bars of the barcode and scan them. Adjust the print darkness if they run together or are faint.
-2. **HTTPS.** Caddy in front of the app with a local certificate authority. The app listens on `127.0.0.1` and `REPAIR_TRACKER_HTTPS=1` makes the session cookie secure-only. Browsers on the network need to trust the certificate.
+1. **Install the latest version on the host.** Run `check-history`, make a backup, test a restore and copy the backup folder off the host's disk.
+2. **Turn on HTTPS on the host.** Run the installer with `--https ronalson.local`, then trust the certificate in Firefox on each laptop and the workshop iMac (the Config page has the file and the steps).
 
 Proposed, not agreed:
 

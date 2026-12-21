@@ -16,6 +16,7 @@ def _ignore_the_hosts_settings(monkeypatch):
         "REPAIR_TRACKER_INSTANCE",
         "REPAIR_TRACKER_BASE_URL",
         "REPAIR_TRACKER_HTTPS",
+        "REPAIR_TRACKER_HSTS_SECONDS",
         "REPAIR_TRACKER_SECRET_KEY",
         "REPAIR_TRACKER_BACKUP_CONF",
     ):

@@ -17,6 +17,7 @@ The design favours clear, readable code over cleverness.
 - **Labels and scanning.** Labels (14 x 40 mm, for a Nelko P21 printer) for items and stock bins, with the Item ID or part number in large type and a Code 128 barcode beneath. A Print label button sends the label straight to the printer over Bluetooth from the host, or you can save the picture and print it from the Nelko app. A USB barcode scanner types the code into the search box, which opens the item or part.
 - **Search and export.** A search box on every page finds items, repair log entries, components and documents, and part of a word is enough. Lists sort by clicking a column heading. Items, components and stock history can be downloaded as CSV.
 - **Branding and about.** A Config page lets you add a logo to the sign-in page, and shows the licence and copyright.
+- **HTTPS.** The installer can put Caddy in front of the app with its own certificate authority, so the sign-in is encrypted. The Config page offers the certificate and says how to trust it.
 - **Host status.** A page, a warning banner and a command show disk space, memory, temperature, updates and backup state for the host.
 - **Two user accounts.** Every change records who made it and when.
 - **Backups.** An automatic backup after each boot to a folder on the host's disk, checked with checksums, with a restore script and a warning in the app if a backup fails or is overdue.
@@ -29,6 +30,7 @@ The design favours clear, readable code over cleverness.
 | Database | SQLite |
 | Front end | Server-rendered HTML. No JavaScript and no npm. Charts are SVG drawn by the server |
 | Host | Ubuntu 24.04 LTS on an Intel NUC (NUC5i3RYK), run by gunicorn under systemd, from Ubuntu's own packages |
+| HTTPS | Caddy from Ubuntu's packages, with its own certificate authority, turned on by `install.sh --https` |
 | Labels | Pillow and a small Code 128 encoder in the project |
 | Backups | A folder on the host's disk (`/var/backups/repair-tracker`), last 10 generations kept |
 
@@ -46,8 +48,8 @@ The app is for use on a home network only and is not meant to be exposed to the 
 
 ## What is next
 
-1. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk. Pair the printer and print a test label.
-2. HTTPS with Caddy and a local certificate authority.
+1. Install the latest version on the host, make a backup, test a restore and copy the backups off the disk.
+2. Turn on HTTPS on the host (`install.sh --https ronalson.local`) and trust the certificate in Firefox on each computer.
 
 Smaller ideas that are not agreed yet, such as filters on the Items list and a list of every status change, are in [scope.md](docs/scope.md#what-is-next).
 

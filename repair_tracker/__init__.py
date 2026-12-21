@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from flask import Flask, g, url_for
+from flask import Flask, g, request, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
     auth,
@@ -30,6 +31,19 @@ from . import (
     views_stock,
 )
 from .db import get_db
+
+
+def _env_seconds(name: str, default: int) -> int:
+    text = os.environ.get(name, "")
+    if not text.strip():
+        return default
+    try:
+        value = int(text)
+    except ValueError:
+        value = -1
+    if not 0 <= value <= 2 * 365 * 24 * 3600:
+        raise RuntimeError(f"{name} must be a whole number of seconds from 0 to 63072000.")
+    return value
 
 
 def _load_secret_key(instance_path: str) -> str:
@@ -68,8 +82,15 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         DATABASE=os.path.join(app.instance_path, "repair_tracker.db"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        # Turn this on once the app is served over HTTPS (phase 9).
+        # REPAIR_TRACKER_HTTPS=1 says the app is served over HTTPS by Caddy, which sits in front
+        # of it on this host. The session cookie is then only sent securely, the app believes
+        # Caddy about whether a request was secure, and it sends the HSTS header. Only set it
+        # when the app listens on 127.0.0.1, so that nothing but Caddy can reach it.
+        HTTPS=os.environ.get("REPAIR_TRACKER_HTTPS") == "1",
         SESSION_COOKIE_SECURE=os.environ.get("REPAIR_TRACKER_HTTPS") == "1",
+        # How long a browser must keep using HTTPS for this host after seeing the header. It is
+        # short to begin with, so a mistake with the certificate is not locked in for long.
+        HSTS_SECONDS=_env_seconds("REPAIR_TRACKER_HSTS_SECONDS", 7 * 24 * 3600),
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
         UPLOAD_DIR=os.path.join(app.instance_path, "uploads"),
         MAX_CONTENT_LENGTH=60 * 1024 * 1024,  # a 50 MB PDF or five 10 MB photos, plus the form
@@ -89,6 +110,12 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
     )
     if test_config:
         app.config.update(test_config)
+    if app.config["HTTPS"]:
+        app.config["SESSION_COOKIE_SECURE"] = True
+        # Caddy tells the app, with this header, whether the visitor used HTTPS. Only the
+        # scheme is believed, and only one proxy deep. This is safe because the app listens on
+        # this host's own address, so a visitor cannot send the header to it directly.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
     # Flask sets SECRET_KEY to None by default, so check for a real value.
     if not app.config.get("SECRET_KEY"):
         app.config["SECRET_KEY"] = _load_secret_key(app.instance_path)
@@ -164,6 +191,10 @@ def create_app(test_config: dict | None = None, instance_path: str | None = None
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"
+        if app.config["HTTPS"] and request.is_secure and app.config["HSTS_SECONDS"] > 0:
+            response.headers.setdefault(
+                "Strict-Transport-Security", f"max-age={app.config['HSTS_SECONDS']}"
+            )
         # A route may choose a gentler policy, as the photo thumbnails do.
         response.headers.setdefault("Cache-Control", "no-store")
         return response

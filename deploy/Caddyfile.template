@@ -1,0 +1,15 @@
+# Managed by Repair Tracker's install.sh. It is rewritten each time the installer is run with
+# --https. A Caddyfile that was here before is kept as Caddyfile.pre-repair-tracker.
+{
+	# Caddy would try to add its certificate authority to this host's own trust store. Nothing
+	# on the host needs to trust it, only the computers that open the app.
+	skip_install_trust
+}
+
+# The app listens on this host's own address only, so the only way to it is through here.
+__HOSTNAME__ {
+	# This name only exists on the home network, so no public authority can sign for it. Caddy
+	# signs with its own authority instead, and renews the certificate by itself.
+	tls internal
+	reverse_proxy 127.0.0.1:__PORT__
+}

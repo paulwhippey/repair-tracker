@@ -90,6 +90,7 @@ sudo repair-tracker-admin create-user yourname
 | `/opt/repair-tracker/app` | The app's code. Owned by root, read-only to the app. |
 | `/var/lib/repair-tracker` | The database, photos, documents and session secret. The only place the app can write. |
 | `/etc/repair-tracker/repair-tracker.env` | Settings: the address the app listens on, and whether HTTPS is on. |
+| `/etc/caddy/Caddyfile` | Only with `--https`. Caddy's settings, written by the installer. |
 | `/etc/repair-tracker/backup.conf` | Backup settings: the folder the backups go in, and how many to keep. |
 | `repair-tracker.service` | The web app, run by gunicorn as `repairtracker`, restarted if it fails. |
 | `repair-tracker-backup.timer` | Runs a backup 5 minutes after every start, and daily if the host stays on. |
@@ -98,11 +99,73 @@ The service runs with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, 
 `PrivateDevices`, no capabilities, and network access limited to ordinary network and local
 sockets. It can write only to its own data folder.
 
-The app listens on plain HTTP. Anyone on the allowed network can read the traffic, including the
-sign-in. That is acceptable on a home network behind a firewall and a separate guest network, and
-HTTPS is planned.
+Unless you turn on HTTPS (part 5), the app listens on plain HTTP. Anyone on the allowed network
+can read the traffic, including the sign-in.
 
-## 5. Make the first backup
+## 5. HTTPS
+Plain HTTP lets anyone on the network read what is sent, including the password. HTTPS stops
+that. The installer sets it up with Caddy, a web server that sits in front of the app and
+makes its own certificate authority, because no public authority will sign for a name such as
+`ronalson.local`. Each computer then has to be told once to trust that authority.
+
+**Install it.** Add `--https` and the host's name to the installer:
+```
+sudo ./deploy/install.sh --yes --https ronalson.local \
+  --lan 192.168.1.0/24 --ssh-from 192.168.1.10
+```
+It installs Ubuntu's `caddy` package, writes `/etc/caddy/Caddyfile` (a Caddyfile that was there
+is kept as `Caddyfile.pre-repair-tracker`), checks it with `caddy validate` and starts Caddy. It
+moves the app to `127.0.0.1:8080` so that nothing but Caddy can reach it, turns on
+`REPAIR_TRACKER_HTTPS=1`, opens ports 443 and 80 (80 only to send people to 443) to `--lan`, and
+closes the app's own port. It copies Caddy's certificate to `/var/lib/repair-tracker/https/root.crt`
+and checks that `https://ronalson.local` answers. Run `--dry-run` first to read the plan.
+
+**Make each computer trust it.** Do this once on every laptop and on the workshop iMac.
+1. Open `https://ronalson.local`. The browser warns that the connection is not private. Go on
+   past the warning, sign in, open **Config**, and press **Download the certificate**. (Or copy
+   `/var/lib/repair-tracker/https/root.crt` from the host with `scp`.)
+2. **Firefox.** Settings, Privacy & Security, scroll to Certificates, View Certificates,
+   Authorities, Import. Choose the file, tick **Trust this CA to identify websites**, and press
+   OK. Firefox keeps its own list of authorities and does not use the Mac's keychain unless you
+   switch that on, so do this in Firefox on each computer, and again for any other Firefox profile.
+3. **Safari or Chrome on a Mac.** Open the file in Keychain Access and add it to the **System**
+   keychain. Double-click it, open **Trust**, and set **When using this certificate** to
+   **Always Trust**.
+4. Close the browser tab and open `https://ronalson.local` again. There should be no warning, and
+   the Config page should say it was loaded over HTTPS.
+
+The file is Caddy's *root* certificate, which lasts ten years. The certificate for `ronalson.local`
+itself lasts only hours, and Caddy renews it by itself, including after the host has been off.
+Nothing needs doing again on the computers.
+
+**Things to know**
+- **Keep it to your own computers.** Anyone who gets the authority's key from the host could
+  pass for any website to a computer that trusts it. The key is readable only by Caddy, in
+  `/var/lib/caddy/.local/share/caddy/pki/authorities/local/`. Do not copy it anywhere.
+- **The warning is not a lock-out.** The app sends a header that makes a browser insist on HTTPS
+  for a week (`REPAIR_TRACKER_HSTS_SECONDS`, set to 0 to switch it off). Browsers ignore the
+  header when they were given a warning, so clicking past it before the certificate is trusted
+  is safe. If you ever need plain HTTP back, see "Going back" below.
+- **The name must match.** The certificate is for `ronalson.local` only. Opening the app by its
+  IP address will warn. The Mac finds `.local` names with Bonjour, so nothing is needed in DNS.
+- **Backups and the certificate.** The certificate authority lives in `/var/lib/caddy`, which
+  is not in the app's backups. If the host is rebuilt, the authority is made again and each
+  computer has to trust the new one.
+- **If Caddy will not start**, the app is unreachable from other computers, because it listens
+  on the host only. `journalctl -u caddy -n 50` says why. SSH still works.
+
+**Going back to plain HTTP.** On the host, in `/etc/repair-tracker/repair-tracker.env`, set
+`REPAIR_TRACKER_BIND=0.0.0.0:8080` and `REPAIR_TRACKER_HTTPS=0`. Then
+`sudo systemctl disable --now caddy`, `sudo ufw allow from 192.168.1.0/24 to any port 8080 proto tcp`,
+and `sudo systemctl restart repair-tracker`. A browser that saw the HSTS header keeps insisting
+on HTTPS for up to a week for that name.
+
+**Trying it on a Mac.** Plain `http://localhost:5000` is fine for development. To see HTTPS
+there, `brew install caddy` and run `caddy reverse-proxy --from localhost --to 127.0.0.1:5000`.
+Caddy makes a local certificate and asks to trust it. Leave `REPAIR_TRACKER_HTTPS` unset
+unless you use that, because a secure-only cookie will not stay signed in over plain
+`http://localhost` in Safari.
+## 6. Make the first backup
 Backups go to `/var/backups/repair-tracker` on the host's own disk. There is nothing to prepare.
 The folder is made the first time, and only the app's user and root can read it. The backups are
 not encrypted, so anyone who can read the disk can read them, as they can read the live data.
@@ -116,7 +179,7 @@ burnt.** Copy `/var/backups/repair-tracker` somewhere else now and then, for exa
 disk, a laptop or a cloud drive. To keep the backups on another disk, mount it and set
 `BACKUP_DIR` in `/etc/repair-tracker/backup.conf` to its folder. Backups then go into a folder
 called `repair-tracker` inside it.
-## 6. Test a restore, before you need one
+## 7. Test a restore, before you need one
 
 A backup you have never restored is a guess. This restores the newest backup into a scratch
 folder and leaves the running app alone:
@@ -131,7 +194,7 @@ sudo rm -rf /tmp/restore-test
 Every file is checked against its checksum before anything is restored, and the restore stops if
 any is wrong.
 
-## 7. Recovering after a disaster
+## 8. Recovering after a disaster
 
 On a new or rebuilt host:
 
@@ -149,7 +212,7 @@ On a new or rebuilt host:
 After a restore the app shows a warning until you make a new backup:
 `sudo repair-tracker-backup --force`.
 
-## 8. How backups behave
+## 9. How backups behave
 
 - A backup runs 5 minutes after every start and daily while the host stays on. If one was made
   less than 6 hours ago, it is skipped, so rebooting several times does not use up your history.
@@ -162,7 +225,7 @@ After a restore the app shows a warning until you make a new backup:
 - If a backup fails, the app shows a warning on every
   page. It also warns if no backup has succeeded for 30 days.
 
-## 9. Everyday commands
+## 10. Everyday commands
 
 ```
 sudo systemctl restart repair-tracker     # after changing the env file
@@ -204,7 +267,7 @@ is ready and how much battery it has, and prints nothing. Once a printer is save
 label** button appears under the label on every item and stock page.
 
 Print one label and look at it. The barcode's bars are only 2 dots wide, so if they have run
-together, lower **Print darkness** on the Config page (the default is 10 out of 15), and if the
+together, lower **Print darkness** on the Config page (the default is 10 out of 15, which prints the same as the Nelko app), and if the
 print is faint, raise it. Then scan the label.
 
 If printing fails, the message says why. A printer that is off, out of range, or already
@@ -235,10 +298,10 @@ document links and parts used) and asks you to type the Item ID. `--yes` skips t
 - The activity log keeps a line saying who deleted what.
 - If it was the newest item, the next item added reuses its `R-` code.
 - Afterwards run `check-stock` and `check-history`. Old backups still hold the item.
-## 10. Known limits
+## 11. Known limits
 
 - The newest version is not confirmed on the host yet. Report anything that behaves differently from this guide.
-- No HTTPS yet. The sign-in and everything else travel unencrypted across the home network.
+- Without `--https`, the sign-in and everything else travel unencrypted across the home network.
 - The web app cannot delete anything. `delete-item` removes an item made by mistake (see below). Documents and components cannot be deleted, and backups keep every photo and PDF they have seen, so they only ever add to the shared file store.
 - There is no uninstall script. To remove it: stop and disable the service and timer, delete the
   unit files and `/opt/repair-tracker`, and keep or delete `/var/lib/repair-tracker` as you wish.

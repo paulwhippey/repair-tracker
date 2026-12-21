@@ -592,3 +592,249 @@ def test_the_safety_copy_runs_from_the_installed_copy_not_the_download_folder():
     assert copy < snapshot
     assert 'PYTHONPATH="$APP_DIR.new"' in line
     assert 'PYTHONPATH="$SRC"' not in script
+
+
+# --- install.sh --https ---------------------------------------------------------------
+
+HTTPS = ["--https", "ronalson.local"]
+ENV_FILE = "/etc/repair-tracker/repair-tracker.env"
+
+
+def https_steps(host, *extra):
+    result = install(host, *FULL, *HTTPS, *extra)
+    assert result.returncode == 0, result.stderr + result.stdout
+    return planned(result), result
+
+
+def test_without_https_nothing_about_caddy_or_port_443_is_planned(host):
+    steps, result = planned(install(host, *FULL)), install(host, *FULL)
+    joined = "\n".join(steps)
+    for word in ("caddy", "443", "Caddyfile", "REPAIR_TRACKER_BIND", "set "):
+        assert word not in joined, word
+    assert "ufw allow from 192.168.1.0/24 to any port 8080 proto tcp" in joined
+    assert "The app is at http://" in result.stdout
+
+
+def test_https_installs_caddy_and_writes_its_settings_from_the_template(host):
+    steps, _ = https_steps(host)
+    joined = "\n".join(steps)
+    assert "apt-get install -y caddy" in joined
+    assert "write /etc/caddy/Caddyfile (mode 0644)" in joined
+    assert "systemctl enable caddy" in joined and "systemctl restart caddy" in joined
+
+
+def test_https_makes_the_app_listen_on_this_host_only_and_turns_on_the_secure_settings(host):
+    steps, _ = https_steps(host)
+    assert f"set REPAIR_TRACKER_BIND=127.0.0.1:8080 in {ENV_FILE}" in steps
+    assert f"set REPAIR_TRACKER_HTTPS=1 in {ENV_FILE}" in steps
+
+
+def test_https_follows_the_port_option(host):
+    steps, _ = https_steps(host, "--port", "9000")
+    joined = "\n".join(steps)
+    assert f"set REPAIR_TRACKER_BIND=127.0.0.1:9000 in {ENV_FILE}" in steps
+    assert "ufw delete allow from 192.168.1.0/24 to any port 9000 proto tcp" in joined
+    assert "port 8080" not in joined
+
+
+def test_https_opens_443_and_80_and_takes_away_the_apps_own_port(host):
+    steps, _ = https_steps(host)
+    joined = "\n".join(steps)
+    assert "ufw allow from 192.168.1.0/24 to any port 443 proto tcp" in steps
+    assert "ufw allow from 192.168.1.0/24 to any port 80 proto tcp" in steps
+    assert "ufw delete allow from 192.168.1.0/24 to any port 8080 proto tcp" in steps
+    assert "ufw allow from 192.168.1.0/24 to any port 8080" not in joined
+
+
+def test_the_ssh_rule_is_still_first_and_the_firewall_last_with_https(host):
+    steps, _ = https_steps(host)
+    ssh = steps.index("ufw allow from 192.168.1.10 to any port 22 proto tcp")
+    web = steps.index("ufw allow from 192.168.1.0/24 to any port 443 proto tcp")
+    enable = steps.index("ufw --force enable")
+    assert ssh < web < enable
+
+
+def test_caddy_is_running_before_the_firewall_changes_and_after_the_app_is_up(host):
+    steps, _ = https_steps(host)
+    app = steps.index("systemctl restart repair-tracker.service")
+    caddy = steps.index("systemctl restart caddy")
+    firewall = steps.index("ufw default deny incoming")
+    assert app < caddy < firewall
+
+
+def test_the_certificate_is_copied_where_the_app_can_offer_it(host):
+    steps, _ = https_steps(host)
+    root = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+    copy = f"install -m 0640 -o root -g repairtracker {root} /var/lib/repair-tracker/https/root.crt"
+    assert copy in steps
+    assert (
+        "install -d -o repairtracker -g repairtracker -m 0750 /var/lib/repair-tracker/https"
+        in steps
+    )
+    assert steps.index("systemctl restart caddy") < steps.index(copy)
+
+
+def test_the_summary_gives_the_secure_address_and_says_how_to_trust_it(host):
+    _, result = https_steps(host)
+    assert "The app is at https://ronalson.local" in result.stdout
+    assert "trust the certificate once" in result.stdout
+    assert "Download the certificate" in result.stdout and "docs/install.md" in result.stdout
+    assert "http://" not in result.stdout.split("The app is at", 1)[1].splitlines()[0]
+
+
+def test_https_without_a_firewall_choice_says_the_ports_stay_closed_until_one_is_made(host):
+    result = install(host, "--yes", *HTTPS)
+    assert result.returncode == 0
+    assert "ports 80 and 443 stay closed" in result.stdout
+    assert not any(step.startswith("ufw") for step in planned(result))
+
+
+def test_https_with_no_firewall_option_leaves_the_firewall_alone(host):
+    steps, _ = https_steps(host, "--no-firewall")
+    assert not any(step.startswith("ufw") for step in steps)
+
+
+@pytest.mark.parametrize(
+    "name", ["ronalson.local", "ronalson", "repairs.example.com", "a-b.c1.local", "x"]
+)
+def test_ordinary_host_names_are_accepted(host, name):
+    assert install(host, "--yes", "--https", name).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Ronalson.local", "ron alson.local", "https://ronalson.local", "ronalson.local/",
+     "-a.local", "a-.local", "a..local", ".local", "a_b.local", "ronalson.local:443",
+     "x" * 64 + ".local", ("a" * 60 + ".") * 5 + "com", "a;b.local", "$(id).local", "a|b", ""],
+)  # fmt: skip
+def test_anything_that_is_not_a_plain_host_name_is_refused_before_anything_happens(host, name):
+    result = install(host, "--yes", "--https", name)
+    assert result.returncode != 0
+    assert planned(result) == []
+
+
+def test_the_https_option_needs_a_name(host):
+    result = install(host, "--yes", "--https")
+    assert result.returncode != 0 and planned(result) == []
+
+
+def test_the_help_describes_the_https_option(host):
+    result = host.run("install.sh", "--help")
+    assert "--https NAME" in result.stdout and "Caddy" in result.stdout
+
+
+# --- the Caddyfile --------------------------------------------------------------------
+
+
+def rendered(name="ronalson.local", port="8080"):
+    text = (DEPLOY / "Caddyfile.template").read_text()
+    return text.replace("__HOSTNAME__", name).replace("__PORT__", port)
+
+
+def test_the_caddyfile_serves_the_name_with_its_own_authority_and_passes_on_to_the_app():
+    text = rendered()
+    assert "\nronalson.local {\n" in text
+    assert "tls internal" in text
+    assert "reverse_proxy 127.0.0.1:8080" in text
+    assert "__" not in text  # every placeholder was filled
+
+
+def test_the_caddyfile_does_not_reach_out_or_open_anything_extra():
+    text = rendered()
+    for risky in ("0.0.0.0", "acme", "email", "http://", "*.", "file_server", "root *", "admin"):
+        assert risky not in text, risky
+    assert "skip_install_trust" in text  # the host does not need to trust its own authority
+
+
+def test_the_caddyfile_names_the_port_it_was_given():
+    assert "reverse_proxy 127.0.0.1:9000" in rendered(port="9000")
+
+
+def test_the_installer_recognises_its_own_caddyfile_by_the_first_line():
+    first = (DEPLOY / "Caddyfile.template").read_text().splitlines()[0]
+    script = (DEPLOY / "install.sh").read_text()
+    marker = "# Managed by Repair Tracker"
+    assert first.startswith(marker) and f"'^{marker}'" in script
+
+
+@pytest.mark.skipif(shutil.which("caddy") is None, reason="Caddy is not installed here")
+@pytest.mark.parametrize("name", ["ronalson.local", "repairs.example.com", "nuc"])
+def test_real_caddy_accepts_the_file(tmp_path, name):
+    path = tmp_path / "Caddyfile"
+    path.write_text(rendered(name))
+    result = subprocess.run(
+        ["caddy", "validate", "--config", str(path), "--adapter", "caddyfile"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr[-500:]
+
+
+# --- the small shell functions --------------------------------------------------------
+
+
+def shell_function(name):
+    """The text of one function from install.sh, so it can be run on its own."""
+    script = (DEPLOY / "install.sh").read_text().splitlines()
+    start = script.index(f"{name}() {{")
+    end = next(i for i in range(start, len(script)) if script[i] == "}")
+    return "\n".join(script[start : end + 1])
+
+
+def run_shell(code, tmp_path):
+    return subprocess.run(
+        ["bash", "-c", code], capture_output=True, text=True, cwd=tmp_path, timeout=30
+    )
+
+
+def test_set_env_changes_a_line_adds_a_missing_one_and_touches_nothing_else(tmp_path):
+    env = tmp_path / "x.env"
+    env.write_text(
+        "# a comment about REPAIR_TRACKER_BIND=old\nA=1\nREPAIR_TRACKER_BIND=0.0.0.0:8080\n"
+        "REPAIR_TRACKER_HTTPS=0\nB=2\n"
+    )
+    code = f"DRY_RUN=0\n{shell_function('set_env')}\n"
+    code += (
+        f"set_env {env} REPAIR_TRACKER_BIND 127.0.0.1:8080\nset_env {env} REPAIR_TRACKER_HTTPS 1\n"
+    )
+    code += f"set_env {env} NEW_ONE x\n"
+    assert run_shell(code, tmp_path).returncode == 0
+    assert env.read_text() == (
+        "# a comment about REPAIR_TRACKER_BIND=old\nA=1\nREPAIR_TRACKER_BIND=127.0.0.1:8080\n"
+        "REPAIR_TRACKER_HTTPS=1\nB=2\nNEW_ONE=x\n"
+    )
+
+
+def test_set_env_does_not_mistake_a_longer_name_for_the_one_it_was_asked_to_change(tmp_path):
+    env = tmp_path / "x.env"
+    env.write_text("REPAIR_TRACKER_HTTPS_EXTRA=keep\n")
+    code = f"DRY_RUN=0\n{shell_function('set_env')}\nset_env {env} REPAIR_TRACKER_HTTPS 1\n"
+    run_shell(code, tmp_path)
+    assert env.read_text() == "REPAIR_TRACKER_HTTPS_EXTRA=keep\nREPAIR_TRACKER_HTTPS=1\n"
+
+
+def test_set_env_only_says_what_it_would_do_in_a_dry_run(tmp_path):
+    env = tmp_path / "x.env"
+    env.write_text("A=1\n")
+    code = f"DRY_RUN=1\n{shell_function('set_env')}\nset_env {env} A 2\n"
+    result = run_shell(code, tmp_path)
+    assert env.read_text() == "A=1\n"
+    assert f"+ set A=2 in {env}" in result.stdout
+
+
+def test_try_run_carries_on_when_the_command_fails_but_a_dry_run_only_prints(tmp_path):
+    code = f"DRY_RUN=0\n{shell_function('try_run')}\ntry_run false\ntry_run true\necho carried-on\n"
+    assert run_shell("set -e\n" + code, tmp_path).stdout.strip() == "carried-on"
+    dry = f"DRY_RUN=1\n{shell_function('try_run')}\ntry_run touch {tmp_path}/made\n"
+    assert "+ touch" in run_shell(dry, tmp_path).stdout
+    assert not (tmp_path / "made").exists()
+
+
+def test_set_env_keeps_the_files_mode(tmp_path):
+    env = tmp_path / "x.env"
+    env.write_text("A=1\n")
+    env.chmod(0o640)
+    code = f"DRY_RUN=0\n{shell_function('set_env')}\nset_env {env} A 2\n"
+    run_shell(code, tmp_path)
+    assert env.read_text() == "A=2\n" and (env.stat().st_mode & 0o777) == 0o640
