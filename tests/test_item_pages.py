@@ -656,7 +656,7 @@ def test_enter_in_a_field_does_not_save_the_item_form(client, user):
     first_id = add_item(client)
     for url in ("/items/new", f"/items/{first_id}/edit"):
         html = client.get(url).get_data(as_text=True)
-        form = html.split('<form method="post">')[1].split("</form>")[0]
+        form = html.split('<form method="post" class="two-col">')[1].split("</form>")[0]
         buttons = re.findall(r"<button[^>]*type=\"submit\"[^>]*>[^<]*</button>", form)
         assert len(buttons) == 2, url
         assert " disabled" in buttons[0] and "hidden" in buttons[0], url
